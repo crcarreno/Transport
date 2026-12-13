@@ -12,6 +12,7 @@ from app.services import (
     anular_documento,
     calcular_vencimiento,
     crear_cuenta_viaje,
+    vecinos_navegacion,
 )
 from app.urls import current_return, safe_return
 from app.utils import parse_date, parse_decimal, parse_int
@@ -133,6 +134,14 @@ def editar(id):
 def detalle(id):
     return_to = safe_return(request.values.get("return_to"))
     documento = db.get_or_404(Documento, id)
+    # Navegación del mismo tipo de documento, incluyendo anulados para poder
+    # recorrer el historial completo en el orden del listado.
+    nav_prev_id, nav_next_id = vecinos_navegacion(
+        Documento.query.filter(Documento.tipo == documento.tipo),
+        documento,
+        Documento.fecha_emision,
+        Documento.id,
+    )
     return render_template(
         "cuentas/detalle.html",
         documento=documento,
@@ -140,6 +149,8 @@ def detalle(id):
         metodos=METODOS,
         today=date.today(),
         return_to=return_to,
+        nav_prev_id=nav_prev_id,
+        nav_next_id=nav_next_id,
     )
 
 

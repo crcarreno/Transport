@@ -1,0 +1,158 @@
+{% extends 'base.html' %}
+
+{% block title %}Respaldos de la base de datos{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <div>
+    <h1 class="h3 mb-1">Respaldos de la base de datos</h1>
+    <p class="text-secondary mb-0">
+      Genere un respaldo, descárguelo o restaure la base desde un archivo.
+    </p>
+  </div>
+  <form method="post" action="{{ url_for('configuracion.backup_crear') }}">
+    <button class="btn btn-primary" type="submit">
+      <i class="bi bi-database-add me-1"></i> Crear respaldo ahora
+    </button>
+  </form>
+</div>
+
+<div class="alert alert-warning d-flex gap-2" role="alert">
+  <i class="bi bi-exclamation-triangle-fill"></i>
+  <div>
+    <strong>Restaurar es destructivo.</strong>
+    Reemplaza los datos actuales por los del respaldo. El sistema crea
+    automáticamente un respaldo de seguridad antes de restaurar. Hágalo con la
+    aplicación detenida y sin usuarios trabajando.
+  </div>
+</div>
+
+<div class="panel mb-3">
+  <div class="panel-header">
+    <h2 class="panel-title"><i class="bi bi-archive me-1"></i> Respaldos disponibles</h2>
+    <span class="badge text-bg-light border">{{ respaldos|length }}</span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-app align-middle mb-0">
+      <thead>
+        <tr>
+          <th>Archivo</th>
+          <th>Fecha</th>
+          <th class="text-end">Tamaño</th>
+          <th>Tipo</th>
+          <th class="acciones">Acciones</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for respaldo in respaldos %}
+        <tr>
+          <td class="text-break">{{ respaldo.name }}</td>
+          <td class="text-nowrap">{{ respaldo.modified.strftime('%d/%m/%Y %H:%M:%S') }}</td>
+          <td class="text-end">{{ tamano_archivo(respaldo.size) }}</td>
+          <td>
+            {% if respaldo.safety %}
+            <span class="badge text-bg-info">Seguridad</span>
+            {% else %}
+            <span class="badge text-bg-secondary">Manual</span>
+            {% endif %}
+          </td>
+          <td class="acciones text-nowrap">
+            <a class="btn btn-sm btn-outline-primary"
+               href="{{ url_for('configuracion.backup_descargar', name=respaldo.name) }}"
+               title="Descargar">
+              <i class="bi bi-download"></i>
+            </a>
+            <button class="btn btn-sm btn-outline-warning" type="button"
+                    data-bs-toggle="modal" data-bs-target="#restaurarModal{{ loop.index }}"
+                    title="Restaurar">
+              <i class="bi bi-arrow-counterclockwise"></i>
+            </button>
+            <form class="d-inline" method="post"
+                  action="{{ url_for('configuracion.backup_eliminar', name=respaldo.name) }}"
+                  onsubmit="return confirm('¿Eliminar el respaldo {{ respaldo.name }}?');">
+              <button class="btn btn-sm btn-outline-danger" type="submit" title="Eliminar">
+                <i class="bi bi-trash"></i>
+              </button>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="5" class="text-center text-secondary py-4">
+            Todavía no hay respaldos. Use “Crear respaldo ahora”.
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="panel mb-3">
+  <div class="panel-header">
+    <h2 class="panel-title"><i class="bi bi-upload me-1"></i> Restaurar desde archivo</h2>
+  </div>
+  <div class="panel-body">
+    <form method="post" action="{{ url_for('configuracion.backup_restaurar_subir') }}"
+          enctype="multipart/form-data"
+          onsubmit="return confirm('Esto reemplazará la base actual. ¿Continuar?');">
+      <div class="row g-3 align-items-end">
+        <div class="col-md-6">
+          <label class="form-label" for="archivo">Archivo SQL o SQL.GZ</label>
+          <input class="form-control" type="file" id="archivo" name="archivo"
+                 accept=".sql,.gz,application/gzip,application/sql" required>
+          <div class="form-text">Tamaño máximo: {{ max_upload_mb }} MB.</div>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label" for="confirmacion">Escriba RESTAURAR</label>
+          <input class="form-control" type="text" id="confirmacion" name="confirmacion"
+                 placeholder="RESTAURAR" autocomplete="off" required>
+        </div>
+        <div class="col-md-3">
+          <button class="btn btn-danger w-100" type="submit">
+            <i class="bi bi-arrow-counterclockwise me-1"></i> Restaurar base
+          </button>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
+
+{% for respaldo in respaldos %}
+<div class="modal fade" id="restaurarModal{{ loop.index }}" tabindex="-1"
+     aria-labelledby="restaurarModalLabel{{ loop.index }}" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <form method="post"
+            action="{{ url_for('configuracion.backup_restaurar', name=respaldo.name) }}">
+        <div class="modal-header">
+          <h5 class="modal-title" id="restaurarModalLabel{{ loop.index }}">
+            Restaurar respaldo
+          </h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+        </div>
+        <div class="modal-body">
+          <p class="mb-2">Se restaurará:</p>
+          <p class="small text-break bg-light border rounded p-2">{{ respaldo.name }}</p>
+          <p class="text-secondary small mb-3">
+            Se creará un respaldo de seguridad antes de reemplazar la base.
+            La aplicación debe reiniciarse después.
+          </p>
+          <label class="form-label" for="confirmacion{{ loop.index }}">
+            Escriba RESTAURAR para confirmar
+          </label>
+          <input class="form-control" type="text" id="confirmacion{{ loop.index }}"
+                 name="confirmacion" placeholder="RESTAURAR" autocomplete="off" required>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+          <button class="btn btn-danger" type="submit">
+            <i class="bi bi-arrow-counterclockwise me-1"></i> Restaurar
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endfor %}
+{% endblock %}

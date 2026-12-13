@@ -229,6 +229,8 @@ a { text-decoration: none; }
 .kpi-cxc .kpi-icon { background: #fff4df; color: #9a6700; }
 .kpi-cxp .kpi-icon { background: #f0e9fb; color: #6a3bb5; }
 .kpi-vencido .kpi-icon { background: #fdeaea; color: #b02a37; }
+.kpi-retencion .kpi-icon { background: #eaf1f8; color: #0f4c81; }
+.kpi-comision .kpi-icon { background: #fdf0e5; color: #9a5200; }
 
 /* ---------- Tarjetas genéricas ---------- */
 .panel {

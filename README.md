@@ -36,6 +36,7 @@ tarifarios propios por empresa y control de cobros/pagos con vencimientos.
 - Una sola CxC **vigente** por viaje; se puede generar explícitamente si fue anulada/eliminada.
 - Estiva del chofer tratada como **recuperable** (no reduce la utilidad).
 - **Aviso de viático duplicado**: si el chofer ya tiene viático el mismo día, se muestra el detalle y se pide confirmación antes de guardar.
+- **Retención y comisión por empresa**: porcentajes sobre la tarifa, CxC neta, override por viaje y retención recuperada manual. Ambas reducen la utilidad; la comisión se incluye en gastos y la retención se muestra como recuperable.
 - **Imágenes de guía**: varias por viaje (JPG/JPEG/PNG/WEBP), objetivo 1 MB, compresión automática y modal en la lista.
 - **Sidebar ocultable** en escritorio con botón flotante y estado persistido en el navegador.
 - Estado de cobro, vencimiento y filtros por empresa, fecha y estado.
@@ -86,6 +87,8 @@ tarifarios propios por empresa y control de cobros/pagos con vencimientos.
 - Ingresos, gastos, utilidad, CxC, CxP, flujo de caja y vencimientos.
 - Reportes por empresa, ruta, mes y **combustible estimado por ruta**.
 - Conciliación de combustible comprado vs. estimado.
+- **Proyección de caja del mes** en el dashboard (cobros/pagos reales y proyectados).
+- Navegación **Anterior/Siguiente** en viajes, gastos, CxC/CxP y sueldos.
 
 ### API interna
 - Autocompletado de rutas, categorías y tarifas para el formulario de viajes.
@@ -100,6 +103,7 @@ tarifarios propios por empresa y control de cobros/pagos con vencimientos.
     detalle de traceback y limpieza por antigüedad.
   - **Usuarios**: crear, editar, activar/desactivar, resetear contraseña y eliminar.
   - **Permisos**: roles básicos `admin` / `operador`.
+  - **Respaldos**: crear respaldo de la base, descargarlo, restaurar desde la lista o subir un `.sql/.sql.gz`. La restauración crea un respaldo de seguridad antes de reemplazar la base. Requiere `mysqldump` y `mysql` en el servidor (configurables con `MYSQLDUMP_BIN` y `MYSQL_BIN`).
 - `admin` accede a todo; `operador` a los módulos operativos (Configuración queda restringida).
 
 ### Versionamiento y builds
@@ -352,6 +356,11 @@ python scripts/bump_version.py
 # Importación
 python scripts/import_html.py --dry-run
 python scripts/import_html.py --reset
+
+# Reajuste histórico de retenciones/comisiones
+python scripts/reajustar_retenciones.py --dry-run
+python scripts/reajustar_retenciones.py --apply --lote RET-2026-01
+python scripts/reajustar_retenciones.py --rollback-lote RET-2026-01
 
 # Pruebas
 python -m unittest discover -s tests -v

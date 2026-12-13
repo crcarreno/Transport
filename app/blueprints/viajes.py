@@ -1,6 +1,7 @@
 import io
 import os
 import uuid
+from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
 
 from flask import (
@@ -14,12 +15,13 @@ from flask import (
     send_from_directory,
     url_for,
 )
-from flask_login import login_required
+from flask_login import current_user, login_required
 from PIL import Image
 from sqlalchemy.exc import IntegrityError
 from werkzeug.utils import secure_filename
 
 from app.extensions import db
+from app.logging_db import registrar_log
 from app.models import (
     Camion,
     Categoria,
@@ -31,12 +33,14 @@ from app.models import (
     ViajeImagen,
 )
 from app.services import (
+    calcular_descuentos_viaje,
     crear_cuenta_viaje,
     cuenta_cobro_vigente,
     eliminar_viaje,
     estimacion_para_viajes,
     sync_documento_viaje,
     tarifa_para,
+    vecinos_navegacion,
 )
 from app.urls import current_return, safe_return
 from app.utils import format_date, format_money, parse_date, parse_decimal, parse_int
@@ -332,12 +336,57 @@ def _viaje_from_form(viaje):
         parse_decimal(request.form.get("estiba_ayudante"), 0)
     )
 
+    empresa = (
+        db.session.get(Empresa, viaje.empresa_id) if viaje.empresa_id else None
+    )
+    retencion_pct = parse_decimal(request.form.get("retencion_pct"))
+    if retencion_pct is None:
+        retencion_pct = (
+            empresa.retencion_pct
+            if empresa is not None and empresa.retencion_pct is not None
+            else Decimal("0")
+        )
+    comision_pct = parse_decimal(request.form.get("comision_pct"))
+    if comision_pct is None:
+        comision_pct = (
+            empresa.comision_pct
+            if empresa is not None and empresa.comision_pct is not None
+            else Decimal("0")
+        )
+    retencion_pct = _money(retencion_pct)
+    comision_pct = _money(comision_pct)
+    if (
+        retencion_pct < 0
+        or comision_pct < 0
+        or retencion_pct > 100
+        or comision_pct > 100
+        or retencion_pct + comision_pct > 100
+    ):
+        flash("Los porcentajes de retención y comisión no son válidos.", "danger")
+        return False
+
+    descuentos = calcular_descuentos_viaje(
+        viaje.tarifa, retencion_pct, comision_pct
+    )
+    viaje.retencion_pct = descuentos["retencion_pct"]
+    viaje.retencion_monto = descuentos["retencion_monto"]
+    viaje.comision_pct = descuentos["comision_pct"]
+    viaje.comision_monto = descuentos["comision_monto"]
+    viaje.neto_cobrar = _money(
+        viaje.tarifa
+        + viaje.estiva_chofer
+        + viaje.estiba_ayudante
+        - viaje.retencion_monto
+        - viaje.comision_monto
+    )
+    if viaje.neto_cobrar < 0:
+        flash("La retención y comisión no pueden superar el valor del viaje.", "danger")
+        return False
+
     pct = parse_decimal(request.form.get("pct_chofer"))
-    if pct is None and viaje.empresa_id:
-        empresa = db.session.get(Empresa, viaje.empresa_id)
+    if pct is None and empresa is not None:
         if (
-            empresa is not None
-            and empresa.pct_chofer_default is not None
+            empresa.pct_chofer_default is not None
             and empresa.pct_chofer_default > 0
         ):
             pct = empresa.pct_chofer_default
@@ -372,6 +421,11 @@ def _save(viaje, message):
         flash(message, "success")
         _aviso_viatico_dia(viaje)
         return True
+    except ValueError as error:
+        db.session.rollback()
+        _borrar_archivos(archivos)
+        flash(str(error), "danger")
+        return False
     except IntegrityError:
         db.session.rollback()
         _borrar_archivos(archivos)
@@ -456,7 +510,12 @@ def index():
             ),
             Decimal("0"),
         )
-        return (viaje.tarifa or Decimal("0")) - costos
+        return (
+            (viaje.tarifa or Decimal("0"))
+            - costos
+            - (viaje.comision_monto or Decimal("0"))
+            - (viaje.retencion_monto or Decimal("0"))
+        )
 
     return render_template(
         "viajes/index.html",
@@ -474,6 +533,13 @@ def index():
         return_to=current_return(),
         total_tarifa=sum((v.tarifa or Decimal("0") for v in items), Decimal("0")),
         total_estiva=sum((v.estiva_total for v in items), Decimal("0")),
+        total_retencion=sum(
+            (v.retencion_monto or Decimal("0") for v in items), Decimal("0")
+        ),
+        total_comision=sum(
+            (v.comision_monto or Decimal("0") for v in items), Decimal("0")
+        ),
+        total_neto=sum((v.neto_cobrar or Decimal("0") for v in items), Decimal("0")),
         total_utilidad=sum((_utilidad(v) for v in items), Decimal("0")),
         total_combustible_est=sum(
             (
@@ -514,8 +580,15 @@ def editar(id):
         if return_to:
             destino = url_for("viajes.editar", id=viaje.id, return_to=return_to)
         return redirect(destino)
+    nav_prev_id, nav_next_id = vecinos_navegacion(
+        Viaje.query, viaje, Viaje.fecha, Viaje.id
+    )
     return render_template(
-        "viajes/form.html", **_form_context(viaje), return_to=return_to
+        "viajes/form.html",
+        **_form_context(viaje),
+        return_to=return_to,
+        nav_prev_id=nav_prev_id,
+        nav_next_id=nav_next_id,
     )
 
 
@@ -550,6 +623,54 @@ def eliminar(id):
         db.session.rollback()
         flash(str(error), "danger")
     return redirect(return_to or url_for("viajes.index"))
+
+
+@bp.route("/viajes/<int:id>/retencion-recuperada", methods=["POST"])
+@login_required
+def retencion_recuperada(id):
+    return_to = safe_return(request.values.get("return_to"))
+    viaje = db.get_or_404(Viaje, id)
+    monto = _money(parse_decimal(request.form.get("monto"), 0))
+    fecha = parse_date(request.form.get("fecha"), None)
+
+    if monto <= 0:
+        flash("El monto recuperado debe ser mayor que cero.", "danger")
+        return redirect(return_to or url_for("viajes.editar", id=viaje.id))
+    if monto > viaje.retencion_pendiente:
+        flash(
+            f"El monto supera la retención pendiente "
+            f"({format_money(viaje.retencion_pendiente)}).",
+            "danger",
+        )
+        return redirect(return_to or url_for("viajes.editar", id=viaje.id))
+
+    viaje.retencion_recuperada_monto = _money(
+        (viaje.retencion_recuperada_monto or Decimal("0")) + monto
+    )
+    if fecha:
+        viaje.retencion_recuperada_at = datetime.combine(
+            fecha, datetime.min.time()
+        )
+    else:
+        viaje.retencion_recuperada_at = datetime.utcnow()
+    viaje.retencion_recuperada_por = current_user.username
+    viaje.retencion_recuperada_notas = (
+        request.form.get("notas") or ""
+    ).strip() or viaje.retencion_recuperada_notas
+
+    try:
+        db.session.commit()
+        registrar_log(
+            "INFO",
+            f"Retención recuperada viaje #{viaje.id}: {format_money(monto)}",
+            logger="viajes",
+        )
+        flash("Retención marcada como recuperada.", "success")
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("No se pudo marcar retención recuperada")
+        flash("No se pudo guardar la recuperación de retención.", "danger")
+    return redirect(return_to or url_for("viajes.editar", id=viaje.id))
 
 
 @bp.route("/viajes/<int:id>/imagenes/<int:imagen_id>")

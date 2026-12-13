@@ -10,6 +10,7 @@ coherentes.
 """
 
 import calendar
+import gzip
 import html as html_lib
 import io
 import os
@@ -17,10 +18,15 @@ import re
 import shutil
 import tempfile
 import unittest
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
+from unittest.mock import patch
 
 from PIL import Image
+
+from app import backup as backup_module
 
 from app import create_app, services
 from app.config import Config
@@ -28,6 +34,7 @@ from app.extensions import db
 from app.logging_db import registrar_log
 from app.models import (
     Abono,
+    AjusteCobro,
     Camion,
     Categoria,
     Chofer,
@@ -42,12 +49,15 @@ from app.models import (
     Viaje,
     ViajeImagen,
 )
+from flask import template_rendered
 
 
-TEST_DATABASE_URI = (
-    "mysql+pymysql://appuser:root@127.0.0.1:3306/transporte_test?charset=utf8mb4"
+TEST_DATABASE_URI = os.getenv(
+    "TEST_DATABASE_URL",
+    "mysql+pymysql://appuser:root@127.0.0.1:3306/transporte_test?charset=utf8mb4",
 )
 TEST_UPLOAD_FOLDER = tempfile.mkdtemp(prefix="transporte_test_uploads_")
+TEST_BACKUP_FOLDER = tempfile.mkdtemp(prefix="transporte_test_backups_")
 
 
 class TestConfig(Config):
@@ -55,10 +65,27 @@ class TestConfig(Config):
     TESTING = True
     SECRET_KEY = "test"
     UPLOAD_FOLDER = TEST_UPLOAD_FOLDER
+    BACKUP_FOLDER = TEST_BACKUP_FOLDER
+    MAX_CONTENT_LENGTH = 25 * 1024 * 1024
 
 
 def _last_day(year, month):
     return date(year, month, calendar.monthrange(year, month)[1])
+
+
+@contextmanager
+def capturar_templates(app):
+    """Captura los contextos pasados a ``render_template`` durante el bloque."""
+    contextos = []
+
+    def _record(sender, template, context, **extra):
+        contextos.append(context)
+
+    template_rendered.connect(_record, app)
+    try:
+        yield contextos
+    finally:
+        template_rendered.disconnect(_record, app)
 
 
 class BaseAppTestCase(unittest.TestCase):
@@ -142,6 +169,7 @@ class BaseAppTestCase(unittest.TestCase):
         db.session.remove()
         db.drop_all()
         shutil.rmtree(TEST_UPLOAD_FOLDER, ignore_errors=True)
+        shutil.rmtree(TEST_BACKUP_FOLDER, ignore_errors=True)
         self.ctx.pop()
 
     # ------------------------------------------------------------------
@@ -343,6 +371,7 @@ class PagesRenderTest(BaseAppTestCase):
         "/balances",
         "/reportes",
         "/documentos/nuevo",
+        "/configuracion/backups",
     )
 
     def test_todas_las_paginas_responden_200(self):
@@ -839,6 +868,136 @@ class ViajeTest(BaseAppTestCase):
         self.assertEqual(0, Documento.query.filter_by(tipo="cobro").count())
 
 
+class RetencionComisionTest(BaseAppTestCase):
+    def setUp(self):
+        super().setUp()
+        self.login()
+
+    def _crear_viaje(self, num_guia="RET-001", retencion="1.00", comision="2.00", override=None):
+        empresa = db.session.get(Empresa, self.empresa_id)
+        empresa.retencion_pct = Decimal(retencion)
+        empresa.comision_pct = Decimal(comision)
+        db.session.commit()
+
+        datos = {
+            "fecha": date.today().isoformat(),
+            "empresa_id": self.empresa_id,
+            "chofer_id": self.chofer_id,
+            "camion_id": self.camion_id,
+            "ruta_id": self.ruta_id,
+            "categoria_id": self.categoria_id,
+            "num_guia": num_guia,
+            "tarifa": "1000.00",
+            "estiva_chofer": "100.00",
+        }
+        if override is not None:
+            datos.update(override)
+        respuesta = self.client.post(
+            "/viajes/nuevo", data=datos, follow_redirects=False
+        )
+        self.assertEqual(302, respuesta.status_code)
+        self.reload_db()
+        viaje = Viaje.query.filter_by(num_guia=num_guia).one()
+        return viaje, Documento.query.filter_by(
+            viaje_id=viaje.id, tipo="cobro", anulado=False
+        ).one()
+
+    def test_retencion_y_comision_netean_cxc(self):
+        viaje, documento = self._crear_viaje()
+        self.assertEqual(Decimal("10.00"), viaje.retencion_monto)
+        self.assertEqual(Decimal("20.00"), viaje.comision_monto)
+        self.assertEqual(Decimal("1070.00"), viaje.neto_cobrar)
+        self.assertEqual(Decimal("1070.00"), documento.monto_total)
+        self.assertEqual(Decimal("1100.00"), documento.monto_bruto)
+        # Utilidad = tarifa - costos - comisión - retención (la retención se
+        # considera recuperable a largo plazo, pero reduce la utilidad).
+        self.assertEqual(
+            viaje.tarifa
+            - viaje.total_costos
+            - viaje.comision_monto
+            - viaje.retencion_monto,
+            viaje.utilidad,
+        )
+        self.assertEqual(Decimal("760.00"), viaje.utilidad)
+
+        detalle = self.client.get(f"/documentos/{documento.id}")
+        self.assertEqual(200, detalle.status_code)
+        self.assertIn("Retención", detalle.get_data(as_text=True))
+        detalle.close()
+
+    def test_empresa_sin_descuentos_no_aplica(self):
+        viaje, documento = self._crear_viaje(
+            num_guia="RET-002", retencion="0.00", comision="0.00"
+        )
+        self.assertEqual(Decimal("0.00"), viaje.retencion_monto)
+        self.assertEqual(Decimal("0.00"), viaje.comision_monto)
+        self.assertEqual(Decimal("1100.00"), viaje.neto_cobrar)
+        self.assertEqual(Decimal("1100.00"), documento.monto_total)
+
+    def test_override_por_viaje(self):
+        viaje, documento = self._crear_viaje(
+            num_guia="RET-003",
+            retencion="5.00",
+            comision="10.00",
+            override={"retencion_pct": "0", "comision_pct": "0"},
+        )
+        self.assertEqual(Decimal("0.00"), viaje.retencion_monto)
+        self.assertEqual(Decimal("0.00"), viaje.comision_monto)
+        self.assertEqual(Decimal("1100.00"), documento.monto_total)
+
+    def test_retencion_recuperada_parcial_y_total(self):
+        viaje, _documento = self._crear_viaje(num_guia="RET-004")
+        respuesta = self.client.post(
+            f"/viajes/{viaje.id}/retencion-recuperada",
+            data={"monto": "4.00", "fecha": date.today().isoformat()},
+            follow_redirects=False,
+        )
+        self.assertEqual(302, respuesta.status_code)
+        self.reload_db()
+        viaje = db.session.get(Viaje, viaje.id)
+        self.assertEqual("parcial", viaje.retencion_estado)
+        self.assertEqual(Decimal("6.00"), viaje.retencion_pendiente)
+
+        respuesta = self.client.post(
+            f"/viajes/{viaje.id}/retencion-recuperada",
+            data={"monto": "6.00", "fecha": date.today().isoformat()},
+            follow_redirects=False,
+        )
+        self.assertEqual(302, respuesta.status_code)
+        self.reload_db()
+        viaje = db.session.get(Viaje, viaje.id)
+        self.assertEqual("recuperada", viaje.retencion_estado)
+        self.assertEqual(Decimal("0.00"), viaje.retencion_pendiente)
+
+    def test_ajuste_cobro_cierra_cxc_con_abono_bruto(self):
+        viaje = self.post_viaje(num_guia="RET-005")
+        self.reload_db()
+        documento = Documento.query.filter_by(
+            viaje_id=viaje, tipo="cobro", anulado=False
+        ).one()
+        abono = Abono(
+            documento=documento,
+            fecha=date.today(),
+            monto=documento.monto_total,
+            metodo="transferencia",
+        )
+        ajuste = AjusteCobro(
+            documento=documento,
+            tipo="retencion",
+            monto=Decimal("-10.00"),
+            fecha=date.today(),
+        )
+        db.session.add_all([abono, ajuste])
+        db.session.commit()
+        self.reload_db()
+        documento = db.session.get(Documento, documento.id)
+        self.assertEqual(
+            documento.monto_total - Decimal("10.00"),
+            documento.monto_pagado,
+        )
+        self.assertEqual(Decimal("10.00"), documento.saldo)
+
+
 class AbonoTest(BaseAppTestCase):
     def test_abono_parcial_y_total_actualiza_estados(self):
         self.login()
@@ -1155,6 +1314,162 @@ class ConfiguracionTest(BaseAppTestCase):
         dashboard = self.client.get("/").get_data(as_text=True)
         self.assertIn("build", dashboard)
         self.assertIn("/configuracion/logs", dashboard)
+
+
+class BackupTest(BaseAppTestCase):
+    def _crear_usuario(self, username="operador", rol="operador", activo=True):
+        usuario = Usuario(
+            username=username, nombre=username, rol=rol, activo=activo
+        )
+        usuario.set_password("clave123")
+        db.session.add(usuario)
+        db.session.commit()
+        return usuario
+
+    def _archivo(self, nombre="respaldo.sql.gz", contenido=None):
+        ruta = Path(TEST_BACKUP_FOLDER) / nombre
+        ruta.parent.mkdir(parents=True, exist_ok=True)
+        if contenido is None:
+            contenido = gzip.compress(
+                b"-- MySQL dump\nCREATE TABLE prueba (id int);\n"
+            )
+        ruta.write_bytes(contenido)
+        return ruta
+
+    def test_pagina_backups_admin(self):
+        self.login()
+        respuesta = self.client.get("/configuracion/backups")
+        self.assertEqual(200, respuesta.status_code)
+        self.assertIn(b"Respaldos de la base de datos", respuesta.data)
+
+    def test_pagina_backups_operador_403(self):
+        operador = self._crear_usuario()
+        with self.client.session_transaction() as session:
+            session.clear()
+            session["_user_id"] = str(operador.id)
+            session["_fresh"] = True
+        self.assertEqual(
+            403, self.client.get("/configuracion/backups").status_code
+        )
+
+    def test_descargar_y_eliminar_respaldo(self):
+        self.login()
+        ruta = self._archivo("descarga.sql.gz")
+        respuesta = self.client.get(
+            "/configuracion/backups/descarga.sql.gz/descargar"
+        )
+        self.assertEqual(200, respuesta.status_code)
+        self.assertEqual(ruta.read_bytes(), respuesta.data)
+        respuesta.close()
+
+        respuesta = self.client.post(
+            "/configuracion/backups/descarga.sql.gz/eliminar"
+        )
+        self.assertEqual(302, respuesta.status_code)
+        self.assertFalse(ruta.exists())
+
+    def test_restaurar_exige_confirmacion(self):
+        self.login()
+        self._archivo("restaurar.sql.gz")
+        with patch(
+            "app.blueprints.configuracion.restaurar_respaldo"
+        ) as restaurar:
+            respuesta = self.client.post(
+                "/configuracion/backups/restaurar.sql.gz/restaurar",
+                data={"confirmacion": "NO"},
+            )
+            self.assertEqual(302, respuesta.status_code)
+            restaurar.assert_not_called()
+
+            respuesta = self.client.post(
+                "/configuracion/backups/restaurar.sql.gz/restaurar",
+                data={"confirmacion": "RESTAURAR"},
+            )
+            self.assertEqual(302, respuesta.status_code)
+            restaurar.assert_called_once()
+
+    def test_restaurar_archivo_subido(self):
+        self.login()
+        with patch(
+            "app.blueprints.configuracion.restaurar_respaldo"
+        ) as restaurar:
+            restaurar.return_value = Path("pre_restore_test.sql.gz")
+            respuesta = self.client.post(
+                "/configuracion/backups/restaurar-subir",
+                data={
+                    "confirmacion": "RESTAURAR",
+                    "archivo": (
+                        io.BytesIO(b"-- MySQL dump\nCREATE TABLE x (id int);\n"),
+                        "subido.sql",
+                    ),
+                },
+                content_type="multipart/form-data",
+            )
+            self.assertEqual(302, respuesta.status_code)
+            restaurar.assert_called_once()
+            self.assertTrue(
+                any(
+                    item.name.startswith("subido_")
+                    for item in Path(TEST_BACKUP_FOLDER).glob("*.sql")
+                )
+            )
+
+    def test_rechaza_extension_no_sql(self):
+        self.login()
+        with patch(
+            "app.blueprints.configuracion.restaurar_respaldo"
+        ) as restaurar:
+            respuesta = self.client.post(
+                "/configuracion/backups/restaurar-subir",
+                data={
+                    "confirmacion": "RESTAURAR",
+                    "archivo": (io.BytesIO(b"texto"), "respaldo.zip"),
+                },
+                content_type="multipart/form-data",
+            )
+            self.assertEqual(302, respuesta.status_code)
+            restaurar.assert_not_called()
+
+    def test_crear_respaldo_con_subprocess_simulado(self):
+        class FakeProcess:
+            def __init__(self):
+                self.stdout = io.BytesIO(
+                    b"-- MySQL dump\nCREATE TABLE prueba (id int);\n" * 20
+                )
+                self.stderr = io.BytesIO(b"")
+
+            def wait(self, timeout=None):
+                return 0
+
+        with patch.object(
+            backup_module, "_database",
+            return_value={
+                "host": "localhost",
+                "port": "3306",
+                "user": "test",
+                "password": "",
+                "database": "test",
+            },
+        ), patch.object(
+            backup_module.shutil, "which", side_effect=lambda name: name
+        ), patch.object(
+            backup_module.subprocess, "Popen", return_value=FakeProcess()
+        ):
+            ruta = backup_module.crear_respaldo()
+        self.assertTrue(ruta.exists())
+        self.assertGreater(ruta.stat().st_size, 100)
+        items = backup_module.listar_respaldos()
+        self.assertEqual(ruta.name, items[0]["name"])
+
+    def test_crear_respaldo_sin_binario(self):
+        with patch.object(backup_module.shutil, "which", return_value=None):
+            with self.assertRaises(backup_module.BackupError):
+                backup_module.crear_respaldo()
+
+    def test_rechaza_dump_invalido(self):
+        ruta = self._archivo("invalido.sql", b"esto no es un respaldo")
+        with self.assertRaises(backup_module.BackupError):
+            backup_module.restaurar_respaldo(ruta)
 
 
 class ViaticoDiaTest(BaseAppTestCase):
@@ -1859,6 +2174,449 @@ class ViajeImagenesTest(BaseAppTestCase):
         respuesta.close()
 
 
+class ReportesRetencionTest(BaseAppTestCase):
+    """Reportes: la retención reduce la utilidad y la comisión es gasto."""
+
+    def setUp(self):
+        super().setUp()
+        self.hoy = date.today()
+        self.desde = date(self.hoy.year, self.hoy.month, 1)
+        self.hasta = _last_day(self.hoy.year, self.hoy.month)
+
+        viaje = Viaje(
+            fecha=self.hoy,
+            empresa_id=self.empresa_id,
+            chofer_id=self.chofer_id,
+            camion_id=self.camion_id,
+            ruta_id=self.ruta_id,
+            categoria_id=self.categoria_id,
+            tarifa=Decimal("1000.00"),
+            retencion_monto=Decimal("10.00"),
+            comision_monto=Decimal("20.00"),
+        )
+        gasto = Gasto(
+            fecha=self.hoy,
+            tipo="combustible",
+            monto=Decimal("200.00"),
+            estado_pago="pagado",
+        )
+        db.session.add_all([viaje, gasto])
+        db.session.flush()
+        self.viaje_id = viaje.id
+        db.session.commit()
+        self.reload_db()
+
+    def test_utilidad_viaje_resta_retencion_y_comision(self):
+        viaje = db.session.get(Viaje, self.viaje_id)
+        # Sin costos operativos cargados: 1000 - 20 - 10 = 970.
+        self.assertEqual(Decimal("970.00"), viaje.utilidad)
+
+    def test_resumen_periodo_incluye_comision_y_retencion(self):
+        resumen = services.resumen_periodo(self.desde, self.hasta)
+        self.assertEqual(Decimal("1000.00"), resumen["ingresos"])
+        self.assertEqual(Decimal("200.00"), resumen["gastos_operativos"])
+        self.assertEqual(Decimal("20.00"), resumen["comisiones"])
+        self.assertEqual(Decimal("10.00"), resumen["retenciones"])
+        self.assertEqual(Decimal("220.00"), resumen["gastos"])
+        self.assertEqual(Decimal("970.00"), resumen["ingreso_neto"])
+        self.assertEqual(Decimal("770.00"), resumen["utilidad"])
+
+        comisiones = [
+            item
+            for item in resumen["gastos_por_tipo"]
+            if item["tipo"] == "comision"
+        ]
+        self.assertEqual(1, len(comisiones))
+        self.assertEqual(Decimal("20.00"), comisiones[0]["total"])
+        # La suma por tipo incluye la comisión una sola vez.
+        self.assertEqual(
+            resumen["gastos"],
+            sum(
+                (item["total"] for item in resumen["gastos_por_tipo"]),
+                Decimal("0"),
+            ),
+        )
+
+    def test_resumen_por_ruta_incluye_retencion_y_comision(self):
+        filas = services.resumen_por_ruta(self.desde, self.hasta)
+        fila = next(f for f in filas if f["ruta_id"] == self.ruta_id)
+        self.assertEqual(Decimal("1000.00"), fila["ingresos"])
+        self.assertEqual(Decimal("10.00"), fila["retencion"])
+        self.assertEqual(Decimal("20.00"), fila["comision"])
+        self.assertEqual(Decimal("0.00"), fila["gastos_operativos"])
+        self.assertEqual(Decimal("20.00"), fila["gastos"])
+        self.assertEqual(Decimal("970.00"), fila["utilidad"])
+
+    def test_resumen_por_mes_incluye_retencion_y_comision(self):
+        filas = services.resumen_por_mes(self.desde, self.hasta)
+        fila = next(
+            f
+            for f in filas
+            if f["anio"] == self.hoy.year and f["mes"] == self.hoy.month
+        )
+        self.assertEqual(Decimal("1000.00"), fila["ingresos"])
+        self.assertEqual(Decimal("10.00"), fila["retencion"])
+        self.assertEqual(Decimal("20.00"), fila["comision"])
+        self.assertEqual(Decimal("200.00"), fila["gastos_operativos"])
+        self.assertEqual(Decimal("220.00"), fila["gastos"])
+        self.assertEqual(Decimal("770.00"), fila["utilidad"])
+
+    def test_dashboard_series_incluye_retencion_y_comision(self):
+        series = services.dashboard_series(6)
+        etiqueta = f"{self.hoy.month:02d}/{self.hoy.year}"
+        fila = next(f for f in series if f["label"] == etiqueta)
+        self.assertEqual(Decimal("10.00"), fila["retencion"])
+        self.assertEqual(Decimal("20.00"), fila["comision"])
+        self.assertEqual(Decimal("220.00"), fila["gastos"])
+        self.assertEqual(Decimal("770.00"), fila["utilidad"])
+
+    def test_por_empresa_incluye_retencion_y_comision(self):
+        filas = services.resumen_por_empresa(self.desde, self.hasta)
+        fila = next(f for f in filas if f["empresa_id"] == self.empresa_id)
+        self.assertEqual(Decimal("1000.00"), fila["facturado"])
+        self.assertEqual(Decimal("10.00"), fila["retencion"])
+        self.assertEqual(Decimal("20.00"), fila["comision"])
+        self.assertEqual(Decimal("970.00"), fila["ingreso_neto"])
+
+
+class ProyeccionMesTest(BaseAppTestCase):
+    """Proyección de caja con movimientos reales del mes."""
+
+    def setUp(self):
+        super().setUp()
+        primero = date(2026, 3, 1)
+        doc_cobro = Documento(
+            tipo="cobro",
+            monto_total=Decimal("1000.00"),
+            fecha_emision=primero,
+            estado="pendiente",
+        )
+        doc_pago = Documento(
+            tipo="pago",
+            monto_total=Decimal("500.00"),
+            fecha_emision=primero,
+            estado="pendiente",
+        )
+        db.session.add_all([doc_cobro, doc_pago])
+        db.session.flush()
+        db.session.add_all(
+            [
+                Abono(
+                    documento=doc_cobro,
+                    fecha=date(2026, 3, 1),
+                    monto=Decimal("100.00"),
+                    metodo="efectivo",
+                ),
+                Abono(
+                    documento=doc_cobro,
+                    fecha=date(2026, 3, 5),
+                    monto=Decimal("200.00"),
+                    metodo="efectivo",
+                ),
+                Abono(
+                    documento=doc_pago,
+                    fecha=date(2026, 3, 2),
+                    monto=Decimal("50.00"),
+                    metodo="efectivo",
+                ),
+                AjusteCobro(
+                    documento=doc_cobro,
+                    tipo="retencion",
+                    monto=Decimal("-10.00"),
+                    fecha=date(2026, 3, 5),
+                ),
+            ]
+        )
+        db.session.commit()
+        self.reload_db()
+
+    def test_proyeccion_con_primera_semana(self):
+        proy = services.proyeccion_mes(date(2026, 3, 10))
+        self.assertEqual(31, proy["dias_mes"])
+        self.assertEqual(10, proy["dia_corte"])
+        self.assertEqual(date(2026, 3, 1), proy["desde"])
+        self.assertEqual(date(2026, 3, 31), proy["hasta"])
+        self.assertEqual(date(2026, 3, 10), proy["corte"])
+        self.assertEqual(
+            [f"{dia:02d}" for dia in range(1, 32)], proy["labels"]
+        )
+        self.assertFalse(proy["sin_datos"])
+
+        # Acumulados reales: cobros 100 el día 1, +190 el día 5; pagos 50 el día 2.
+        self.assertEqual(
+            [
+                Decimal("100.00"),
+                Decimal("100.00"),
+                Decimal("100.00"),
+                Decimal("100.00"),
+                Decimal("290.00"),
+            ],
+            proy["cobros_reales"][:5],
+        )
+        self.assertEqual(
+            [
+                Decimal("0.00"),
+                Decimal("50.00"),
+                Decimal("50.00"),
+                Decimal("50.00"),
+                Decimal("50.00"),
+            ],
+            proy["pagos_reales"][:5],
+        )
+        self.assertEqual(Decimal("290.00"), proy["cobros_reales"][9])
+        self.assertEqual(Decimal("50.00"), proy["pagos_reales"][9])
+        self.assertIsNone(proy["cobros_reales"][10])
+        self.assertIsNone(proy["pagos_reales"][10])
+
+        # Proyectado: None antes del corte, real en el corte y proyección después.
+        self.assertIsNone(proy["cobros_proyectados"][8])
+        self.assertEqual(Decimal("290.00"), proy["cobros_proyectados"][9])
+        self.assertEqual(Decimal("319.00"), proy["cobros_proyectados"][10])
+        self.assertIsNone(proy["pagos_proyectados"][8])
+        self.assertEqual(Decimal("50.00"), proy["pagos_proyectados"][9])
+
+        self.assertEqual(Decimal("29.00"), proy["promedio_cobros"])
+        self.assertEqual(Decimal("5.00"), proy["promedio_pagos"])
+        self.assertEqual(Decimal("899.00"), proy["proyeccion_cobros"])
+        self.assertEqual(Decimal("155.00"), proy["proyeccion_pagos"])
+        self.assertEqual(Decimal("744.00"), proy["proyeccion_neto"])
+
+        self.assertEqual(31, len(proy["cobros_reales"]))
+        self.assertEqual(31, len(proy["cobros_proyectados"]))
+        self.assertEqual(31, len(proy["pagos_proyectados"]))
+
+    def test_proyeccion_sin_datos(self):
+        proy = services.proyeccion_mes(date(2026, 4, 10))
+        self.assertTrue(proy["sin_datos"])
+        self.assertEqual(30, proy["dias_mes"])
+        self.assertEqual(10, proy["dia_corte"])
+        self.assertEqual(30, len(proy["cobros_reales"]))
+        self.assertEqual(30, len(proy["pagos_reales"]))
+        self.assertEqual(30, len(proy["cobros_proyectados"]))
+        self.assertEqual([Decimal("0.00")] * 10, proy["cobros_reales"][:10])
+        self.assertIsNone(proy["cobros_reales"][10])
+        self.assertIsNone(proy["cobros_proyectados"][8])
+        self.assertEqual(Decimal("0.00"), proy["cobros_proyectados"][9])
+        self.assertEqual(Decimal("0.00"), proy["proyeccion_cobros"])
+        self.assertEqual(Decimal("0.00"), proy["proyeccion_pagos"])
+        self.assertEqual(Decimal("0.00"), proy["proyeccion_neto"])
+
+
+class NavegacionTest(BaseAppTestCase):
+    """Navegación anterior/siguiente en listados ordenados por fecha/id."""
+
+    def setUp(self):
+        super().setUp()
+        self.login()
+
+        self.v_nuevo = self._crear_viaje(date(2026, 5, 3))
+        self.v_medio = self._crear_viaje(date(2026, 5, 2))
+        self.v_viejo = self._crear_viaje(date(2026, 5, 1))
+
+        self.g_nuevo = self._crear_gasto(date(2026, 5, 3))
+        self.g_medio = self._crear_gasto(date(2026, 5, 2))
+        self.g_viejo = self._crear_gasto(date(2026, 5, 1))
+
+        self.d_nuevo = self._crear_documento("cobro", date(2026, 5, 3))
+        self.d_medio = self._crear_documento("cobro", date(2026, 5, 2))
+        self.d_viejo = self._crear_documento("cobro", date(2026, 5, 1))
+        self.d_pago = self._crear_documento("pago", date(2026, 5, 4))
+
+        self.s_nuevo = self._crear_liquidacion(date(2026, 5, 3))
+        self.s_medio = self._crear_liquidacion(date(2026, 5, 2))
+        self.s_viejo = self._crear_liquidacion(date(2026, 5, 1))
+        db.session.commit()
+        self.reload_db()
+
+    def _crear_viaje(self, fecha):
+        viaje = Viaje(
+            fecha=fecha,
+            empresa_id=self.empresa_id,
+            tarifa=Decimal("100.00"),
+        )
+        db.session.add(viaje)
+        db.session.flush()
+        return viaje.id
+
+    def _crear_gasto(self, fecha):
+        gasto = Gasto(
+            fecha=fecha,
+            tipo="otros",
+            monto=Decimal("10.00"),
+            estado_pago="pagado",
+        )
+        db.session.add(gasto)
+        db.session.flush()
+        return gasto.id
+
+    def _crear_documento(self, tipo, fecha):
+        documento = Documento(
+            tipo=tipo,
+            monto_total=Decimal("100.00"),
+            fecha_emision=fecha,
+            estado="pendiente",
+        )
+        db.session.add(documento)
+        db.session.flush()
+        return documento.id
+
+    def _crear_liquidacion(self, fecha):
+        liquidacion = LiquidacionSueldo(
+            chofer_id=self.chofer_id,
+            anio=2026,
+            mes=5,
+            quincena=1,
+            fecha_inicio=fecha,
+            fecha_fin=fecha,
+            fecha_pago=fecha,
+        )
+        db.session.add(liquidacion)
+        db.session.flush()
+        return liquidacion.id
+
+    def test_vecinos_viajes(self):
+        prev, nxt = services.vecinos_navegacion(
+            Viaje.query,
+            db.session.get(Viaje, self.v_medio),
+            Viaje.fecha,
+            Viaje.id,
+        )
+        self.assertEqual(self.v_nuevo, prev)
+        self.assertEqual(self.v_viejo, nxt)
+
+        prev, nxt = services.vecinos_navegacion(
+            Viaje.query,
+            db.session.get(Viaje, self.v_nuevo),
+            Viaje.fecha,
+            Viaje.id,
+        )
+        self.assertIsNone(prev)
+        self.assertEqual(self.v_medio, nxt)
+
+        prev, nxt = services.vecinos_navegacion(
+            Viaje.query,
+            db.session.get(Viaje, self.v_viejo),
+            Viaje.fecha,
+            Viaje.id,
+        )
+        self.assertEqual(self.v_medio, prev)
+        self.assertIsNone(nxt)
+
+    def test_vecinos_gastos(self):
+        prev, nxt = services.vecinos_navegacion(
+            Gasto.query,
+            db.session.get(Gasto, self.g_medio),
+            Gasto.fecha,
+            Gasto.id,
+        )
+        self.assertEqual(self.g_nuevo, prev)
+        self.assertEqual(self.g_viejo, nxt)
+
+        prev, nxt = services.vecinos_navegacion(
+            Gasto.query,
+            db.session.get(Gasto, self.g_nuevo),
+            Gasto.fecha,
+            Gasto.id,
+        )
+        self.assertIsNone(prev)
+        prev, nxt = services.vecinos_navegacion(
+            Gasto.query,
+            db.session.get(Gasto, self.g_viejo),
+            Gasto.fecha,
+            Gasto.id,
+        )
+        self.assertIsNone(nxt)
+
+    def test_vecinos_documentos_mismo_tipo(self):
+        query = Documento.query.filter(Documento.tipo == "cobro")
+        prev, nxt = services.vecinos_navegacion(
+            query,
+            db.session.get(Documento, self.d_medio),
+            Documento.fecha_emision,
+            Documento.id,
+        )
+        self.assertEqual(self.d_nuevo, prev)
+        self.assertEqual(self.d_viejo, nxt)
+
+        # El documento de pago no interfiere en la navegación de cobros.
+        prev, nxt = services.vecinos_navegacion(
+            query,
+            db.session.get(Documento, self.d_nuevo),
+            Documento.fecha_emision,
+            Documento.id,
+        )
+        self.assertIsNone(prev)
+        self.assertEqual(self.d_medio, nxt)
+
+        query_pago = Documento.query.filter(Documento.tipo == "pago")
+        prev, nxt = services.vecinos_navegacion(
+            query_pago,
+            db.session.get(Documento, self.d_pago),
+            Documento.fecha_emision,
+            Documento.id,
+        )
+        self.assertIsNone(prev)
+        self.assertIsNone(nxt)
+
+    def test_vecinos_sueldos(self):
+        prev, nxt = services.vecinos_navegacion(
+            LiquidacionSueldo.query,
+            db.session.get(LiquidacionSueldo, self.s_medio),
+            LiquidacionSueldo.fecha_pago,
+            LiquidacionSueldo.id,
+        )
+        self.assertEqual(self.s_nuevo, prev)
+        self.assertEqual(self.s_viejo, nxt)
+
+        prev, nxt = services.vecinos_navegacion(
+            LiquidacionSueldo.query,
+            db.session.get(LiquidacionSueldo, self.s_nuevo),
+            LiquidacionSueldo.fecha_pago,
+            LiquidacionSueldo.id,
+        )
+        self.assertIsNone(prev)
+        prev, nxt = services.vecinos_navegacion(
+            LiquidacionSueldo.query,
+            db.session.get(LiquidacionSueldo, self.s_viejo),
+            LiquidacionSueldo.fecha_pago,
+            LiquidacionSueldo.id,
+        )
+        self.assertIsNone(nxt)
+
+    def test_endpoints_entregan_nav_prev_y_nav_next(self):
+        casos = (
+            (
+                f"/viajes/{self.v_medio}/editar",
+                self.v_nuevo,
+                self.v_viejo,
+            ),
+            (
+                f"/gastos/{self.g_medio}",
+                self.g_nuevo,
+                self.g_viejo,
+            ),
+            (
+                f"/documentos/{self.d_medio}",
+                self.d_nuevo,
+                self.d_viejo,
+            ),
+            (
+                f"/sueldos/{self.s_medio}",
+                self.s_nuevo,
+                self.s_viejo,
+            ),
+        )
+        for url, prev_esperado, next_esperado in casos:
+            with self.subTest(url=url):
+                with capturar_templates(self.app) as contextos:
+                    respuesta = self.client.get(url)
+                self.assertEqual(200, respuesta.status_code)
+                self.assertTrue(contextos)
+                contexto = contextos[-1]
+                self.assertEqual(prev_esperado, contexto.get("nav_prev_id"))
+                self.assertEqual(next_esperado, contexto.get("nav_next_id"))
+
+
 class RealDatabaseReadOnlyTest(unittest.TestCase):
     """Solo lectura sobre la BD real: valida la migración por empresa."""
 
@@ -1946,7 +2704,16 @@ class RealDatabaseReadOnlyTest(unittest.TestCase):
         self.assertGreater(resumen["ingresos"], Decimal("0"))
         self.assertGreaterEqual(resumen["gastos"], Decimal("0"))
         self.assertEqual(
-            resumen["ingresos"] - resumen["gastos"], resumen["utilidad"]
+            resumen["ingresos"]
+            - resumen["gastos"]
+            - resumen["retenciones"],
+            resumen["utilidad"],
+        )
+        self.assertEqual(
+            resumen["ingresos"]
+            - resumen["retenciones"]
+            - resumen["comisiones"],
+            resumen["ingreso_neto"],
         )
         self.assertGreater(resumen["viajes"], 0)
 

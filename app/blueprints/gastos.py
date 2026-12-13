@@ -13,6 +13,7 @@ from app.services import (
     precio_galon_referencia,
     rendimiento_referencia,
     sync_documento_gasto,
+    vecinos_navegacion,
 )
 from app.urls import current_return, safe_return
 from app.utils import parse_date, parse_decimal, parse_int
@@ -164,11 +165,16 @@ def index():
 def detalle(id):
     return_to = safe_return(request.values.get("return_to"))
     gasto = db.get_or_404(Gasto, id)
+    nav_prev_id, nav_next_id = vecinos_navegacion(
+        Gasto.query, gasto, Gasto.fecha, Gasto.id
+    )
     return render_template(
         "gastos/detalle.html",
         gasto=gasto,
         combustible=detalle_combustible(gasto),
         return_to=return_to,
+        nav_prev_id=nav_prev_id,
+        nav_next_id=nav_next_id,
     )
 
 

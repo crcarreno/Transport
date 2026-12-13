@@ -66,7 +66,7 @@
         <div>
           <div class="kpi-label">Gastos</div>
           <div class="kpi-value">{{ resumen.gastos|money }}</div>
-          <div class="kpi-sub">del período</div>
+          <div class="kpi-sub">operativos + comisión</div>
         </div>
       </div>
     </div>
@@ -78,7 +78,7 @@
         <div>
           <div class="kpi-label">Utilidad</div>
           <div class="kpi-value {{ 'text-money-neg' if resumen.utilidad < 0 else 'text-money-pos' }}">{{ resumen.utilidad|money }}</div>
-          <div class="kpi-sub">ingresos − gastos</div>
+          <div class="kpi-sub">ingresos - gastos - retención</div>
         </div>
       </div>
     </div>
@@ -122,6 +122,45 @@
 </div>
 
 <div class="row g-3 mb-4">
+  <div class="col-6 col-md-4">
+    <div class="card kpi-card kpi-retencion">
+      <div class="card-body">
+        <span class="kpi-icon"><i class="bi bi-scissors"></i></span>
+        <div>
+          <div class="kpi-label">Retención</div>
+          <div class="kpi-value">{{ resumen.retenciones|money }}</div>
+          <div class="kpi-sub">sobre tarifa</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-4">
+    <div class="card kpi-card kpi-comision">
+      <div class="card-body">
+        <span class="kpi-icon"><i class="bi bi-percent"></i></span>
+        <div>
+          <div class="kpi-label">Comisión</div>
+          <div class="kpi-value">{{ resumen.comisiones|money }}</div>
+          <div class="kpi-sub">incluida en gastos</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-4">
+    <div class="card kpi-card kpi-ingresos">
+      <div class="card-body">
+        <span class="kpi-icon"><i class="bi bi-cash-stack"></i></span>
+        <div>
+          <div class="kpi-label">Ingreso neto</div>
+          <div class="kpi-value">{{ resumen.ingreso_neto|money }}</div>
+          <div class="kpi-sub">bruto − retención − comisión</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
   <div class="col-lg-5">
     <div class="panel h-100">
       <div class="panel-header"><h2 class="panel-title"><i class="bi bi-pie-chart me-1"></i> Gastos por tipo</h2></div>
@@ -142,7 +181,7 @@
     <div class="panel h-100">
       <div class="panel-header">
         <h2 class="panel-title"><i class="bi bi-wallet2 me-1"></i> Resumen de caja</h2>
-        <span class="help-chip">Abonos del período</span>
+        <span class="help-chip">Abonos + devengado del período</span>
       </div>
       <div class="table-responsive">
         <table class="table table-app">
@@ -150,6 +189,12 @@
             <tr><td>Cobrado (abonos de cobro)</td><td class="text-end money text-money-pos">{{ resumen.cobrado|money }}</td></tr>
             <tr><td>Pagado (abonos de pago)</td><td class="text-end money text-money-neg">{{ resumen.pagado|money }}</td></tr>
             <tr class="table-total"><td>Saldo de caja</td><td class="text-end money">{{ resumen.saldo_caja|money }}</td></tr>
+            <tr><td>Ingresos brutos</td><td class="text-end money">{{ resumen.ingresos|money }}</td></tr>
+            <tr><td>Retención</td><td class="text-end money">{{ resumen.retenciones|money }}</td></tr>
+            <tr><td>Comisión</td><td class="text-end money">{{ resumen.comisiones|money }}</td></tr>
+            <tr><td>Ingreso neto</td><td class="text-end money">{{ resumen.ingreso_neto|money }}</td></tr>
+            <tr><td>Gastos operativos</td><td class="text-end money">{{ resumen.gastos_operativos|money }}</td></tr>
+            <tr class="table-total"><td>Utilidad</td><td class="text-end money {{ 'text-money-neg' if resumen.utilidad < 0 else 'text-money-pos' }}">{{ resumen.utilidad|money }}</td></tr>
             <tr><td>Vencido por cobrar</td><td class="text-end money">{{ resumen.vencido_cxc|money }}</td></tr>
             <tr><td>Vencido por pagar</td><td class="text-end money">{{ resumen.vencido_cxp|money }}</td></tr>
             <tr><td>Viajes registrados</td><td class="text-end">{{ resumen.viajes }}</td></tr>
@@ -161,7 +206,7 @@
 </div>
 
 <div class="row g-3 mb-4">
-  <div class="col-lg-6">
+  <div class="col-lg-4">
     <div class="panel h-100">
       <div class="panel-header"><h2 class="panel-title">Gastos por tipo</h2></div>
       <div class="table-responsive">
@@ -170,7 +215,7 @@
           <tbody>
             {% for item in gastos_por_tipo %}
             <tr>
-              <td class="text-capitalize">{{ item.tipo }}</td>
+              <td class="text-capitalize">{{ 'Comisión' if item.tipo == 'comision' else item.tipo }}</td>
               <td class="text-end money">{{ item.total|money }}</td>
             </tr>
             {% else %}
@@ -184,7 +229,7 @@
       </div>
     </div>
   </div>
-  <div class="col-lg-6">
+  <div class="col-lg-8">
     <div class="panel h-100">
       <div class="panel-header"><h2 class="panel-title">Por empresa</h2></div>
       <div class="table-responsive">
@@ -193,6 +238,9 @@
             <tr>
               <th>Empresa</th>
               <th class="text-end">Facturado</th>
+              <th class="text-end">Retención</th>
+              <th class="text-end">Comisión</th>
+              <th class="text-end">Ingreso neto</th>
               <th class="text-end">Cobrado</th>
               <th class="text-end">Pendiente</th>
             </tr>
@@ -202,11 +250,14 @@
             <tr>
               <td>{{ item.empresa }}</td>
               <td class="text-end money">{{ item.facturado|money }}</td>
+              <td class="text-end money">{{ item.retencion|money }}</td>
+              <td class="text-end money">{{ item.comision|money }}</td>
+              <td class="text-end money">{{ item.ingreso_neto|money }}</td>
               <td class="text-end money">{{ item.cobrado|money }}</td>
               <td class="text-end money">{{ item.pendiente|money }}</td>
             </tr>
             {% else %}
-            <tr><td colspan="4" class="text-center text-secondary py-4">Sin movimientos.</td></tr>
+            <tr><td colspan="7" class="text-center text-secondary py-4">Sin movimientos.</td></tr>
             {% endfor %}
           </tbody>
         </table>
@@ -224,7 +275,9 @@
           <th>Ruta</th>
           <th class="text-end">Viajes</th>
           <th class="text-end">Ingresos</th>
-          <th class="text-end">Costos</th>
+          <th class="text-end">Retención</th>
+          <th class="text-end">Comisión</th>
+          <th class="text-end">Gastos</th>
           <th class="text-end">Utilidad</th>
         </tr>
       </thead>
@@ -234,11 +287,13 @@
           <td>{{ item.ruta }}</td>
           <td class="text-end">{{ item.viajes }}</td>
           <td class="text-end money">{{ item.ingresos|money }}</td>
-          <td class="text-end money">{{ item.costos|money }}</td>
+          <td class="text-end money">{{ item.retencion|money }}</td>
+          <td class="text-end money">{{ item.comision|money }}</td>
+          <td class="text-end money">{{ item.gastos|money }}</td>
           <td class="text-end money {{ 'text-money-neg' if item.utilidad < 0 else 'text-money-pos' }}">{{ item.utilidad|money }}</td>
         </tr>
         {% else %}
-        <tr><td colspan="5" class="text-center text-secondary py-4">Sin viajes en el período.</td></tr>
+        <tr><td colspan="7" class="text-center text-secondary py-4">Sin viajes en el período.</td></tr>
         {% endfor %}
       </tbody>
     </table>
@@ -372,7 +427,9 @@
     new Chart(canvas, {
       type: 'doughnut',
       data: {
-        labels: data.labels,
+        labels: data.labels.map(function (label) {
+          return label === 'comision' ? 'Comisión' : label;
+        }),
         datasets: [{
           data: data.values,
           backgroundColor: ['#0f4c81', '#b02a37', '#9a6700', '#127a52', '#6a3bb5', '#1a6aa6', '#6b7a8c']

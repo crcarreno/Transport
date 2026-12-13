@@ -100,7 +100,7 @@ class Empresa(db.Model):
     email = db.Column(db.String(120))
     direccion = db.Column(db.String(200))
     notas = db.Column(db.Text)
-    retencion_pct = db.Column(db.Numeric(5, 2), default=Decimal("1.00"))
+    retencion_pct = db.Column(db.Numeric(5, 2), default=Decimal("0"))
     comision_pct = db.Column(db.Numeric(5, 2), default=Decimal("0"))
     pct_chofer_default = db.Column(db.Numeric(5, 2), default=Decimal("0"))
     ciclo_pago = db.Column(
@@ -133,6 +133,8 @@ class Empresa(db.Model):
             "dias_credito": self.dias_credito,
             "dias_de_pago": self.dias_de_pago,
             "pct_chofer_default": _num(self.pct_chofer_default),
+            "retencion_pct": _num(self.retencion_pct),
+            "comision_pct": _num(self.comision_pct),
             "activo": self.activo,
         }
 
@@ -314,6 +316,27 @@ class Viaje(db.Model):
     pct_chofer = db.Column(db.Numeric(5, 2))
     pct_cia = db.Column(db.Numeric(5, 2), default=Decimal("0"))
     valor_chofer = db.Column(db.Numeric(12, 2), default=Decimal("0"))
+    retencion_pct = db.Column(
+        db.Numeric(5, 2), default=Decimal("0"), nullable=False
+    )
+    retencion_monto = db.Column(
+        db.Numeric(12, 2), default=Decimal("0"), nullable=False
+    )
+    comision_pct = db.Column(
+        db.Numeric(5, 2), default=Decimal("0"), nullable=False
+    )
+    comision_monto = db.Column(
+        db.Numeric(12, 2), default=Decimal("0"), nullable=False
+    )
+    neto_cobrar = db.Column(
+        db.Numeric(12, 2), default=Decimal("0"), nullable=False
+    )
+    retencion_recuperada_monto = db.Column(
+        db.Numeric(12, 2), default=Decimal("0"), nullable=False
+    )
+    retencion_recuperada_at = db.Column(db.DateTime)
+    retencion_recuperada_por = db.Column(db.String(80))
+    retencion_recuperada_notas = db.Column(db.Text)
     estado_cobro = db.Column(
         db.Enum("pendiente", "parcial", "cobrado", name="viaje_estado_cobro"),
         default="pendiente",
@@ -360,7 +383,37 @@ class Viaje(db.Model):
 
     @property
     def utilidad(self):
-        return (self.tarifa or Decimal("0")) - self.total_costos
+        return (
+            (self.tarifa or Decimal("0"))
+            - self.total_costos
+            - (self.comision_monto or Decimal("0"))
+            - (self.retencion_monto or Decimal("0"))
+        )
+
+    @property
+    def total_descuentos(self):
+        return (self.retencion_monto or Decimal("0")) + (
+            self.comision_monto or Decimal("0")
+        )
+
+    @property
+    def retencion_pendiente(self):
+        pendiente = (self.retencion_monto or Decimal("0")) - (
+            self.retencion_recuperada_monto or Decimal("0")
+        )
+        return pendiente if pendiente > 0 else Decimal("0")
+
+    @property
+    def retencion_estado(self):
+        total = self.retencion_monto or Decimal("0")
+        recuperada = self.retencion_recuperada_monto or Decimal("0")
+        if total <= 0:
+            return "sin_retencion"
+        if recuperada <= 0:
+            return "pendiente"
+        if recuperada < total:
+            return "parcial"
+        return "recuperada"
 
     def to_dict(self):
         return {
@@ -375,6 +428,15 @@ class Viaje(db.Model):
             "categoria_id": self.categoria_id,
             "num_guia": self.num_guia,
             "tarifa": _num(self.tarifa),
+            "retencion_pct": _num(self.retencion_pct),
+            "retencion_monto": _num(self.retencion_monto),
+            "comision_pct": _num(self.comision_pct),
+            "comision_monto": _num(self.comision_monto),
+            "neto_cobrar": _num(self.neto_cobrar),
+            "retencion_recuperada_monto": _num(
+                self.retencion_recuperada_monto
+            ),
+            "retencion_pendiente": _num(self.retencion_pendiente),
             "total_costos": _num(self.total_costos),
             "utilidad": _num(self.utilidad),
             "estado_cobro": self.estado_cobro,
@@ -503,7 +565,10 @@ class Documento(db.Model):
     empresa_id = db.Column(db.Integer, db.ForeignKey("empresas.id"))
     acreedor_nombre = db.Column(db.String(160))
     concepto = db.Column(db.String(200))
+    monto_bruto = db.Column(db.Numeric(12, 2))
     monto_total = db.Column(db.Numeric(12, 2), nullable=False)
+    reajuste_lote_id = db.Column(db.String(40), index=True)
+    reajuste_at = db.Column(db.DateTime)
     fecha_emision = db.Column(db.Date, nullable=False)
     fecha_vencimiento = db.Column(db.Date)
     estado = db.Column(
@@ -532,15 +597,35 @@ class Documento(db.Model):
         lazy="selectin",
         order_by="Abono.fecha",
     )
+    ajustes = db.relationship(
+        "AjusteCobro",
+        back_populates="documento",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+        order_by="AjusteCobro.id",
+    )
 
     @property
-    def monto_pagado(self):
+    def monto_abonado(self):
         total = Decimal("0")
         for abono in self.abonos:
             if abono.anulado:
                 continue
             total += abono.monto or Decimal("0")
         return total
+
+    @property
+    def monto_ajustes(self):
+        total = Decimal("0")
+        for ajuste in self.ajustes:
+            if ajuste.anulado:
+                continue
+            total += ajuste.monto or Decimal("0")
+        return total
+
+    @property
+    def monto_pagado(self):
+        return self.monto_abonado + self.monto_ajustes
 
     @property
     def saldo(self):
@@ -554,7 +639,10 @@ class Documento(db.Model):
             "empresa": self.empresa.nombre if self.empresa else None,
             "acreedor_nombre": self.acreedor_nombre,
             "concepto": self.concepto,
+            "monto_bruto": _num(self.monto_bruto),
             "monto_total": _num(self.monto_total),
+            "monto_abonado": _num(self.monto_abonado),
+            "monto_ajustes": _num(self.monto_ajustes),
             "monto_pagado": _num(self.monto_pagado),
             "saldo": _num(self.saldo),
             "fecha_emision": _date(self.fecha_emision),
@@ -600,6 +688,105 @@ class Abono(db.Model):
             "referencia": self.referencia,
             "anulado": self.anulado,
         }
+
+
+class AjusteCobro(db.Model):
+    __tablename__ = "ajustes_cobro"
+
+    id = db.Column(db.Integer, primary_key=True)
+    documento_id = db.Column(
+        db.Integer, db.ForeignKey("documentos.id"), nullable=False, index=True
+    )
+    abono_id = db.Column(db.Integer, db.ForeignKey("abonos.id"))
+    tipo = db.Column(
+        db.Enum(
+            "retencion",
+            "comision",
+            "reclasificacion",
+            name="ajuste_cobro_tipo",
+        ),
+        nullable=False,
+    )
+    monto = db.Column(db.Numeric(12, 2), nullable=False)
+    fecha = db.Column(db.Date, nullable=False)
+    motivo = db.Column(db.String(255))
+    lote_id = db.Column(db.String(40), index=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    anulado = db.Column(db.Boolean, default=False, nullable=False)
+    anulado_at = db.Column(db.DateTime)
+    anulado_motivo = db.Column(db.Text)
+
+    documento = db.relationship("Documento", back_populates="ajustes")
+    abono = db.relationship("Abono")
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "documento_id": self.documento_id,
+            "abono_id": self.abono_id,
+            "tipo": self.tipo,
+            "monto": _num(self.monto),
+            "fecha": _date(self.fecha),
+            "lote_id": self.lote_id,
+            "anulado": self.anulado,
+        }
+
+
+class ReajusteLote(db.Model):
+    __tablename__ = "reajuste_lotes"
+
+    id = db.Column(db.Integer, primary_key=True)
+    codigo = db.Column(db.String(40), unique=True, nullable=False)
+    usuario = db.Column(db.String(80))
+    fecha = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    alcance = db.Column(db.Text)
+    estado = db.Column(db.String(20), default="aplicado", nullable=False)
+    total_viajes = db.Column(db.Integer, default=0, nullable=False)
+    total_cxc = db.Column(db.Integer, default=0, nullable=False)
+    total_retencion = db.Column(
+        db.Numeric(12, 2), default=Decimal("0"), nullable=False
+    )
+    total_comision = db.Column(
+        db.Numeric(12, 2), default=Decimal("0"), nullable=False
+    )
+    notas = db.Column(db.Text)
+
+    detalles = db.relationship(
+        "ReajusteDetalle",
+        back_populates="lote",
+        cascade="all, delete-orphan",
+        order_by="ReajusteDetalle.id",
+    )
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "codigo": self.codigo,
+            "usuario": self.usuario,
+            "fecha": _date(self.fecha),
+            "estado": self.estado,
+            "total_viajes": self.total_viajes,
+            "total_cxc": self.total_cxc,
+            "total_retencion": _num(self.total_retencion),
+            "total_comision": _num(self.total_comision),
+        }
+
+
+class ReajusteDetalle(db.Model):
+    __tablename__ = "reajuste_detalles"
+
+    id = db.Column(db.Integer, primary_key=True)
+    lote_id = db.Column(
+        db.Integer, db.ForeignKey("reajuste_lotes.id"), nullable=False, index=True
+    )
+    entidad = db.Column(db.String(30), nullable=False)
+    entidad_id = db.Column(db.Integer, nullable=False)
+    campo = db.Column(db.String(60), nullable=False)
+    valor_anterior = db.Column(db.Text)
+    valor_nuevo = db.Column(db.Text)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    lote = db.relationship("ReajusteLote", back_populates="detalles")
 
 
 class CostoFijo(db.Model):

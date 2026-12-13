@@ -4,12 +4,13 @@ import unicodedata
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import func, or_
+from sqlalchemy import and_, func, or_
 
 from app.extensions import db
 from app.models import (
     Abono,
     AdelantoSueldo,
+    AjusteCobro,
     CostoFijo,
     Documento,
     Empresa,
@@ -142,11 +143,37 @@ def _concepto_cuenta(viaje):
     return f"Servicio de transporte - Viaje #{viaje.id} - {ruta}"
 
 
+def calcular_descuentos_viaje(tarifa, retencion_pct=None, comision_pct=None):
+    """Calcula retención, comisión y neto sobre la tarifa (sin estiva)."""
+    tarifa = _dec(tarifa)
+    retencion_pct = _dec(retencion_pct)
+    comision_pct = _dec(comision_pct)
+    retencion = _q2(tarifa * retencion_pct / Decimal("100"))
+    comision = _q2(tarifa * comision_pct / Decimal("100"))
+    return {
+        "retencion_pct": retencion_pct,
+        "retencion_monto": retencion,
+        "comision_pct": comision_pct,
+        "comision_monto": comision,
+        "bruto": tarifa,
+        "neto_tarifa": _q2(tarifa - retencion - comision),
+    }
+
+
 def _total_cuenta_viaje(viaje):
     estiva = (viaje.estiva_chofer or Decimal("0")) + (
         viaje.estiba_ayudante or Decimal("0")
     )
-    return _dec(viaje.tarifa) + estiva
+    bruto = _dec(viaje.tarifa) + estiva
+    neto = viaje.neto_cobrar
+    if neto is None or (
+        _dec(neto) == 0
+        and bruto > 0
+        and _dec(viaje.retencion_monto) == 0
+        and _dec(viaje.comision_monto) == 0
+    ):
+        neto = bruto - _dec(viaje.retencion_monto) - _dec(viaje.comision_monto)
+    return _q2(neto)
 
 
 def crear_cuenta_viaje(viaje):
@@ -158,10 +185,14 @@ def crear_cuenta_viaje(viaje):
     if total <= 0:
         raise ValueError("El viaje no tiene tarifa ni estiva para cobrar.")
 
+    estiva = (viaje.estiva_chofer or Decimal("0")) + (
+        viaje.estiba_ayudante or Decimal("0")
+    )
     documento = Documento(
         tipo="cobro",
         viaje=viaje,
         empresa_id=viaje.empresa_id,
+        monto_bruto=_q2(_dec(viaje.tarifa) + estiva),
         monto_total=total,
         fecha_emision=viaje.fecha,
         fecha_vencimiento=calcular_vencimiento(viaje.fecha, viaje.empresa),
@@ -195,7 +226,20 @@ def _sync_viaje_documento(viaje, crear_si_falta=True):
         documento = Documento(tipo="cobro", viaje=viaje)
         db.session.add(documento)
 
+    if (
+        documento.id is not None
+        and total + Decimal("0.005") < documento.monto_pagado
+    ):
+        raise ValueError(
+            "Los descuentos dejarían la cuenta por cobrar por debajo de lo "
+            "ya cobrado. Ajuste primero los abonos."
+        )
+
+    estiva = (viaje.estiva_chofer or Decimal("0")) + (
+        viaje.estiba_ayudante or Decimal("0")
+    )
     documento.empresa_id = viaje.empresa_id
+    documento.monto_bruto = _q2(_dec(viaje.tarifa) + estiva)
     documento.monto_total = total
     documento.fecha_emision = viaje.fecha
     if not documento.vencimiento_manual:
@@ -416,14 +460,28 @@ def anular_documento(documento, motivo):
     return documento
 
 
+def _movimientos_subquery():
+    abonos = db.session.query(
+        Abono.documento_id.label("documento_id"),
+        Abono.monto.label("monto"),
+        Abono.fecha.label("fecha"),
+    ).filter(Abono.anulado.is_(False))
+    ajustes = db.session.query(
+        AjusteCobro.documento_id.label("documento_id"),
+        AjusteCobro.monto.label("monto"),
+        AjusteCobro.fecha.label("fecha"),
+    ).filter(AjusteCobro.anulado.is_(False))
+    return abonos.union_all(ajustes).subquery()
+
+
 def _abonos_por_documento_subquery():
+    movimientos = _movimientos_subquery()
     return (
         db.session.query(
-            Abono.documento_id.label("documento_id"),
-            func.coalesce(func.sum(Abono.monto), 0).label("total"),
+            movimientos.c.documento_id.label("documento_id"),
+            func.coalesce(func.sum(movimientos.c.monto), 0).label("total"),
         )
-        .filter(Abono.anulado.is_(False))
-        .group_by(Abono.documento_id)
+        .group_by(movimientos.c.documento_id)
         .subquery()
     )
 
@@ -448,15 +506,15 @@ def _saldo_documentos(tipo, hasta, vencidos=False):
 
 
 def _abonos_en_rango(tipo, desde, hasta):
+    movimientos = _movimientos_subquery()
     return _dec(
-        db.session.query(func.coalesce(func.sum(Abono.monto), 0))
-        .join(Documento, Abono.documento_id == Documento.id)
+        db.session.query(func.coalesce(func.sum(movimientos.c.monto), 0))
+        .join(Documento, movimientos.c.documento_id == Documento.id)
         .filter(
             Documento.tipo == tipo,
             Documento.anulado.is_(False),
-            Abono.anulado.is_(False),
-            Abono.fecha >= desde,
-            Abono.fecha <= hasta,
+            movimientos.c.fecha >= desde,
+            movimientos.c.fecha <= hasta,
         )
         .scalar()
     )
@@ -467,24 +525,26 @@ def _por_empresa(desde, hasta):
         db.session.query(
             Viaje.empresa_id,
             func.coalesce(func.sum(Viaje.tarifa), 0).label("facturado"),
+            func.coalesce(func.sum(Viaje.retencion_monto), 0).label("retencion"),
+            func.coalesce(func.sum(Viaje.comision_monto), 0).label("comision"),
             func.count(Viaje.id).label("cantidad"),
         )
         .filter(Viaje.fecha >= desde, Viaje.fecha <= hasta)
         .group_by(Viaje.empresa_id)
         .all()
     )
+    movimientos = _movimientos_subquery()
     cobrado_rows = (
         db.session.query(
             Documento.empresa_id,
-            func.coalesce(func.sum(Abono.monto), 0).label("cobrado"),
+            func.coalesce(func.sum(movimientos.c.monto), 0).label("cobrado"),
         )
-        .join(Abono, Abono.documento_id == Documento.id)
+        .join(Documento, movimientos.c.documento_id == Documento.id)
         .filter(
             Documento.tipo == "cobro",
             Documento.anulado.is_(False),
-            Abono.anulado.is_(False),
-            Abono.fecha >= desde,
-            Abono.fecha <= hasta,
+            movimientos.c.fecha >= desde,
+            movimientos.c.fecha <= hasta,
         )
         .group_by(Documento.empresa_id)
         .all()
@@ -517,6 +577,9 @@ def _por_empresa(desde, hasta):
                 "empresa_id": empresa_id,
                 "empresa": None,
                 "facturado": Decimal("0"),
+                "retencion": Decimal("0"),
+                "comision": Decimal("0"),
+                "ingreso_neto": Decimal("0"),
                 "cobrado": Decimal("0"),
                 "pendiente": Decimal("0"),
                 "viajes": 0,
@@ -526,6 +589,8 @@ def _por_empresa(desde, hasta):
     for row in facturado_rows:
         item = entry(row.empresa_id)
         item["facturado"] = _dec(row.facturado)
+        item["retencion"] = _dec(row.retencion)
+        item["comision"] = _dec(row.comision)
         item["viajes"] = int(row.cantidad or 0)
     for row in cobrado_rows:
         entry(row.empresa_id)["cobrado"] = _dec(row.cobrado)
@@ -542,6 +607,9 @@ def _por_empresa(desde, hasta):
     result = []
     for key, item in data.items():
         item["empresa"] = names.get(key, "Sin empresa" if key is None else f"Empresa #{key}")
+        item["ingreso_neto"] = _q2(
+            item["facturado"] - item["retencion"] - item["comision"]
+        )
         result.append(item)
     result.sort(key=lambda x: x["pendiente"], reverse=True)
     return result
@@ -558,7 +626,7 @@ def resumen_periodo(desde, hasta):
         .filter(Viaje.fecha >= desde, Viaje.fecha <= hasta)
         .scalar()
     )
-    gastos = _dec(
+    gastos_operativos = _dec(
         db.session.query(func.coalesce(func.sum(Gasto.monto), 0))
         .filter(Gasto.fecha >= desde, Gasto.fecha <= hasta)
         .scalar()
@@ -575,17 +643,38 @@ def resumen_periodo(desde, hasta):
     gastos_por_tipo = [
         {"tipo": row.tipo, "total": _dec(row.total)} for row in gastos_rows
     ]
-    gastos_por_tipo.sort(key=lambda x: x["total"], reverse=True)
 
     cobrado = _abonos_en_rango("cobro", desde, hasta)
     pagado = _abonos_en_rango("pago", desde, hasta)
+    retenciones = _dec(
+        db.session.query(func.coalesce(func.sum(Viaje.retencion_monto), 0))
+        .filter(Viaje.fecha >= desde, Viaje.fecha <= hasta)
+        .scalar()
+    )
+    comisiones = _dec(
+        db.session.query(func.coalesce(func.sum(Viaje.comision_monto), 0))
+        .filter(Viaje.fecha >= desde, Viaje.fecha <= hasta)
+        .scalar()
+    )
+    # La comisión es un gasto para efectos de utilidad, pero no se registra
+    # como Gasto: se agrega como fila sintética para no duplicarla.
+    gastos_por_tipo.append({"tipo": "comision", "total": comisiones})
+    gastos_por_tipo.sort(key=lambda x: x["total"], reverse=True)
+
+    gastos = gastos_operativos + comisiones
+    ingreso_neto = ingresos - retenciones - comisiones
+    utilidad = ingresos - gastos - retenciones
 
     return {
         "desde": desde,
         "hasta": hasta,
         "ingresos": ingresos,
+        "gastos_operativos": gastos_operativos,
+        "retenciones": retenciones,
+        "comisiones": comisiones,
         "gastos": gastos,
-        "utilidad": ingresos - gastos,
+        "ingreso_neto": ingreso_neto,
+        "utilidad": utilidad,
         "gastos_por_tipo": gastos_por_tipo,
         "cxc": _saldo_documentos("cobro", hasta),
         "cxp": _saldo_documentos("pago", hasta),
@@ -621,6 +710,8 @@ def resumen_por_ruta(desde, hasta, combustible_por_ruta=None):
             func.coalesce(func.sum(Viaje.tarifa), 0).label("ingresos"),
             func.coalesce(func.sum(costos), 0).label("costos"),
             func.coalesce(func.sum(estivas), 0).label("estivas"),
+            func.coalesce(func.sum(Viaje.retencion_monto), 0).label("retencion"),
+            func.coalesce(func.sum(Viaje.comision_monto), 0).label("comision"),
         )
         .filter(Viaje.fecha >= desde, Viaje.fecha <= hasta)
         .group_by(Viaje.ruta_id)
@@ -633,18 +724,25 @@ def resumen_por_ruta(desde, hasta, combustible_por_ruta=None):
         ingresos = _dec(row.ingresos)
         costos_base = _dec(row.costos)
         combustible_est = _dec(combustible_por_ruta.get(row.ruta_id, 0))
-        gastos = costos_base + combustible_est
+        gastos_operativos = costos_base + combustible_est
+        retencion = _dec(row.retencion)
+        comision = _dec(row.comision)
+        gastos = gastos_operativos + comision
         result.append(
             {
                 "ruta_id": row.ruta_id,
                 "ruta": names.get(row.ruta_id, "Sin ruta"),
                 "viajes": int(row.viajes or 0),
                 "ingresos": ingresos,
-                "costos": gastos,
+                "costos": gastos_operativos,
+                "gastos_operativos": gastos_operativos,
+                "retencion": retencion,
+                "comision": comision,
+                "gastos": gastos,
                 "costos_base": costos_base,
                 "combustible_estimado": _q2(combustible_est),
                 "estiva_recuperable": _q2(_dec(row.estivas)),
-                "utilidad": ingresos - gastos,
+                "utilidad": ingresos - gastos - retencion,
             }
         )
     result.sort(key=lambda x: x["ingresos"], reverse=True)
@@ -657,6 +755,8 @@ def resumen_por_mes(desde, hasta):
             func.year(Viaje.fecha).label("anio"),
             func.month(Viaje.fecha).label("mes"),
             func.coalesce(func.sum(Viaje.tarifa), 0).label("ingresos"),
+            func.coalesce(func.sum(Viaje.retencion_monto), 0).label("retencion"),
+            func.coalesce(func.sum(Viaje.comision_monto), 0).label("comision"),
         )
         .filter(Viaje.fecha >= desde, Viaje.fecha <= hasta)
         .group_by(func.year(Viaje.fecha), func.month(Viaje.fecha))
@@ -666,7 +766,7 @@ def resumen_por_mes(desde, hasta):
         db.session.query(
             func.year(Gasto.fecha).label("anio"),
             func.month(Gasto.fecha).label("mes"),
-            func.coalesce(func.sum(Gasto.monto), 0).label("gastos"),
+            func.coalesce(func.sum(Gasto.monto), 0).label("gastos_operativos"),
         )
         .filter(Gasto.fecha >= desde, Gasto.fecha <= hasta)
         .group_by(func.year(Gasto.fecha), func.month(Gasto.fecha))
@@ -682,17 +782,26 @@ def resumen_por_mes(desde, hasta):
                 "mes": key[1],
                 "label": f"{key[1]:02d}/{key[0]}",
                 "ingresos": Decimal("0"),
+                "retencion": Decimal("0"),
+                "comision": Decimal("0"),
+                "gastos_operativos": Decimal("0"),
                 "gastos": Decimal("0"),
                 "utilidad": Decimal("0"),
             }
         return data[key]
 
     for row in viajes_rows:
-        entry(row.anio, row.mes)["ingresos"] = _dec(row.ingresos)
+        item = entry(row.anio, row.mes)
+        item["ingresos"] = _dec(row.ingresos)
+        item["retencion"] = _dec(row.retencion)
+        item["comision"] = _dec(row.comision)
     for row in gastos_rows:
-        entry(row.anio, row.mes)["gastos"] = _dec(row.gastos)
+        entry(row.anio, row.mes)["gastos_operativos"] = _dec(
+            row.gastos_operativos
+        )
     for item in data.values():
-        item["utilidad"] = item["ingresos"] - item["gastos"]
+        item["gastos"] = item["gastos_operativos"] + item["comision"]
+        item["utilidad"] = item["ingresos"] - item["gastos"] - item["retencion"]
     return [data[key] for key in sorted(data)]
 
 
@@ -715,6 +824,8 @@ def dashboard_series(months=6):
             func.year(Viaje.fecha).label("anio"),
             func.month(Viaje.fecha).label("mes"),
             func.coalesce(func.sum(Viaje.tarifa), 0).label("ingresos"),
+            func.coalesce(func.sum(Viaje.retencion_monto), 0).label("retencion"),
+            func.coalesce(func.sum(Viaje.comision_monto), 0).label("comision"),
         )
         .filter(Viaje.fecha >= start)
         .group_by(func.year(Viaje.fecha), func.month(Viaje.fecha))
@@ -724,28 +835,188 @@ def dashboard_series(months=6):
         db.session.query(
             func.year(Gasto.fecha).label("anio"),
             func.month(Gasto.fecha).label("mes"),
-            func.coalesce(func.sum(Gasto.monto), 0).label("gastos"),
+            func.coalesce(func.sum(Gasto.monto), 0).label("gastos_operativos"),
         )
         .filter(Gasto.fecha >= start)
         .group_by(func.year(Gasto.fecha), func.month(Gasto.fecha))
         .all()
     )
-    viajes_map = {(int(r.anio), int(r.mes)): _dec(r.ingresos) for r in viajes_rows}
-    gastos_map = {(int(r.anio), int(r.mes)): _dec(r.gastos) for r in gastos_rows}
+    viajes_map = {
+        (int(r.anio), int(r.mes)): {
+            "ingresos": _dec(r.ingresos),
+            "retencion": _dec(r.retencion),
+            "comision": _dec(r.comision),
+        }
+        for r in viajes_rows
+    }
+    gastos_map = {
+        (int(r.anio), int(r.mes)): _dec(r.gastos_operativos) for r in gastos_rows
+    }
 
     result = []
     for key in keys:
-        ingresos = viajes_map.get(key, Decimal("0"))
-        gastos = gastos_map.get(key, Decimal("0"))
+        datos = viajes_map.get(
+            key,
+            {
+                "ingresos": Decimal("0"),
+                "retencion": Decimal("0"),
+                "comision": Decimal("0"),
+            },
+        )
+        ingresos = datos["ingresos"]
+        retencion = datos["retencion"]
+        comision = datos["comision"]
+        gastos_operativos = gastos_map.get(key, Decimal("0"))
+        gastos = gastos_operativos + comision
         result.append(
             {
                 "label": f"{key[1]:02d}/{key[0]}",
                 "ingresos": ingresos,
+                "retencion": retencion,
+                "comision": comision,
+                "gastos_operativos": gastos_operativos,
                 "gastos": gastos,
-                "utilidad": ingresos - gastos,
+                "utilidad": ingresos - gastos - retencion,
             }
         )
     return result
+
+
+def proyeccion_mes(hoy=None):
+    """Proyección de caja del mes en curso usando movimientos reales.
+
+    Considera abonos y ajustes no anulados de documentos no anulados, desde el
+    día 1 hasta ``hoy`` (inclusive), separando cobros (``tipo='cobro'``) y pagos
+    (``tipo='pago'``). El promedio diario incluye los días transcurridos con
+    cero movimiento y se usa para proyectar el cierre del mes.
+    """
+    hoy = hoy or date.today()
+    if isinstance(hoy, datetime):
+        hoy = hoy.date()
+    year, month = hoy.year, hoy.month
+    dias_mes = calendar.monthrange(year, month)[1]
+    desde = date(year, month, 1)
+    hasta = date(year, month, dias_mes)
+    corte = hoy
+    dia_corte = hoy.day
+
+    movimientos = _movimientos_subquery()
+    rows = (
+        db.session.query(
+            movimientos.c.fecha,
+            Documento.tipo,
+            func.coalesce(func.sum(movimientos.c.monto), 0).label("total"),
+        )
+        .join(Documento, movimientos.c.documento_id == Documento.id)
+        .filter(
+            Documento.anulado.is_(False),
+            movimientos.c.fecha >= desde,
+            movimientos.c.fecha <= corte,
+        )
+        .group_by(movimientos.c.fecha, Documento.tipo)
+        .all()
+    )
+
+    por_dia = {
+        dia: {"cobro": Decimal("0"), "pago": Decimal("0")}
+        for dia in range(1, dias_mes + 1)
+    }
+    for row in rows:
+        if row.tipo in por_dia[row.fecha.day]:
+            por_dia[row.fecha.day][row.tipo] = _dec(row.total)
+
+    cobros_reales = []
+    pagos_reales = []
+    acum_cobros = Decimal("0")
+    acum_pagos = Decimal("0")
+    for dia in range(1, dia_corte + 1):
+        acum_cobros += por_dia[dia]["cobro"]
+        acum_pagos += por_dia[dia]["pago"]
+        cobros_reales.append(_q2(acum_cobros))
+        pagos_reales.append(_q2(acum_pagos))
+    cobros_reales.extend([None] * (dias_mes - dia_corte))
+    pagos_reales.extend([None] * (dias_mes - dia_corte))
+
+    dias_transcurridos = dia_corte
+    if dias_transcurridos > 0:
+        promedio_cobros = _q2(acum_cobros / dias_transcurridos)
+        promedio_pagos = _q2(acum_pagos / dias_transcurridos)
+    else:
+        promedio_cobros = Decimal("0")
+        promedio_pagos = Decimal("0")
+
+    proyeccion_cobros = _q2(promedio_cobros * dias_mes)
+    proyeccion_pagos = _q2(promedio_pagos * dias_mes)
+
+    def _proyectados(acum_corte, promedio):
+        valores = []
+        for dia in range(1, dias_mes + 1):
+            if dia < dia_corte:
+                valores.append(None)
+            elif dia == dia_corte:
+                valores.append(_q2(acum_corte))
+            else:
+                valores.append(_q2(promedio * dia))
+        return valores
+
+    return {
+        "labels": [f"{dia:02d}" for dia in range(1, dias_mes + 1)],
+        "dias_mes": dias_mes,
+        "dia_corte": dia_corte,
+        "cobros_reales": cobros_reales,
+        "pagos_reales": pagos_reales,
+        "cobros_proyectados": _proyectados(acum_cobros, promedio_cobros),
+        "pagos_proyectados": _proyectados(acum_pagos, promedio_pagos),
+        "proyeccion_cobros": proyeccion_cobros,
+        "proyeccion_pagos": proyeccion_pagos,
+        "proyeccion_neto": _q2(proyeccion_cobros - proyeccion_pagos),
+        "promedio_cobros": promedio_cobros,
+        "promedio_pagos": promedio_pagos,
+        "sin_datos": not rows,
+        "desde": desde,
+        "hasta": hasta,
+        "corte": corte,
+    }
+
+
+def vecinos_navegacion(query, actual, fecha_col, id_col):
+    """Devuelve ``(prev_id, next_id)`` en una lista ordenada por fecha/id desc.
+
+    ``prev_id`` es el vecino inmediatamente anterior en la lista (más reciente)
+    y ``next_id`` el siguiente (más antiguo), replicando el orden
+    ``ORDER BY fecha_col DESC, id_col DESC``. ``query`` puede traer filtros
+    propios; su orden se descarta. En los extremos, o si el registro no está en
+    el conjunto, el vecino correspondiente es ``None``.
+    """
+    base = query.order_by(None)
+    fecha_actual = getattr(actual, fecha_col.key)
+    id_actual = getattr(actual, id_col.key)
+
+    prev_id = (
+        base.filter(
+            or_(
+                fecha_col > fecha_actual,
+                and_(fecha_col == fecha_actual, id_col > id_actual),
+            )
+        )
+        .order_by(fecha_col.asc(), id_col.asc())
+        .with_entities(id_col)
+        .limit(1)
+        .scalar()
+    )
+    next_id = (
+        base.filter(
+            or_(
+                fecha_col < fecha_actual,
+                and_(fecha_col == fecha_actual, id_col < id_actual),
+            )
+        )
+        .order_by(fecha_col.desc(), id_col.desc())
+        .with_entities(id_col)
+        .limit(1)
+        .scalar()
+    )
+    return prev_id, next_id
 
 
 def proximos_vencimientos(days):

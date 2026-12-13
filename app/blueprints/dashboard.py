@@ -6,6 +6,7 @@ from flask_login import login_required
 
 from app.services import (
     dashboard_series,
+    proyeccion_mes,
     proximos_vencimientos,
     resumen_periodo,
     top_deudores,
@@ -47,6 +48,7 @@ def index():
         cxp=resumen["cxp"],
         series=series,
         chart=chart,
+        proyeccion=proyeccion_mes(),
         vencimientos_7=proximos_vencimientos(7),
         vencimientos_30=proximos_vencimientos(30),
         vencidos=vencimientos_vencidos(),

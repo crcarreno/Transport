@@ -25,7 +25,7 @@
 </div>
 
 <div class="row g-3 mb-4">
-  <div class="col-6 col-md-4 col-xl-2">
+  <div class="col-6 col-md-3">
     <div class="card kpi-card kpi-ingresos">
       <div class="card-body">
         <span class="kpi-icon"><i class="bi bi-arrow-down-circle"></i></span>
@@ -37,31 +37,55 @@
       </div>
     </div>
   </div>
-  <div class="col-6 col-md-4 col-xl-2">
-    <div class="card kpi-card kpi-gastos">
+  <div class="col-6 col-md-3">
+    <div class="card kpi-card kpi-retencion">
       <div class="card-body">
-        <span class="kpi-icon"><i class="bi bi-arrow-up-circle"></i></span>
+        <span class="kpi-icon"><i class="bi bi-scissors"></i></span>
         <div class="min-w-0">
-          <div class="kpi-label">Gastos</div>
-          <div class="kpi-value">{{ gastos|money }}</div>
-          <div class="kpi-sub">del período</div>
+          <div class="kpi-label">Retención</div>
+          <div class="kpi-value">{{ resumen.retenciones|money }}</div>
+          <div class="kpi-sub">sobre tarifa</div>
         </div>
       </div>
     </div>
   </div>
-  <div class="col-6 col-md-4 col-xl-2">
+  <div class="col-6 col-md-3">
+    <div class="card kpi-card kpi-comision">
+      <div class="card-body">
+        <span class="kpi-icon"><i class="bi bi-percent"></i></span>
+        <div class="min-w-0">
+          <div class="kpi-label">Comisión</div>
+          <div class="kpi-value">{{ resumen.comisiones|money }}</div>
+          <div class="kpi-sub">reduce la utilidad</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
     <div class="card kpi-card kpi-utilidad">
       <div class="card-body">
         <span class="kpi-icon"><i class="bi bi-graph-up-arrow"></i></span>
         <div class="min-w-0">
           <div class="kpi-label">Utilidad</div>
           <div class="kpi-value {{ 'text-money-neg' if utilidad < 0 else 'text-money-pos' }}">{{ utilidad|money }}</div>
-          <div class="kpi-sub">ingresos − gastos</div>
+          <div class="kpi-sub">ingresos − gastos − retención</div>
         </div>
       </div>
     </div>
   </div>
-  <div class="col-6 col-md-4 col-xl-2">
+  <div class="col-6 col-md-3">
+    <div class="card kpi-card kpi-gastos">
+      <div class="card-body">
+        <span class="kpi-icon"><i class="bi bi-arrow-up-circle"></i></span>
+        <div class="min-w-0">
+          <div class="kpi-label">Gastos</div>
+          <div class="kpi-value">{{ gastos|money }}</div>
+          <div class="kpi-sub">operativos + comisión</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
     <div class="card kpi-card kpi-cxc">
       <div class="card-body">
         <span class="kpi-icon"><i class="bi bi-cash-coin"></i></span>
@@ -73,7 +97,7 @@
       </div>
     </div>
   </div>
-  <div class="col-6 col-md-4 col-xl-2">
+  <div class="col-6 col-md-3">
     <div class="card kpi-card kpi-cxp">
       <div class="card-body">
         <span class="kpi-icon"><i class="bi bi-credit-card"></i></span>
@@ -85,7 +109,7 @@
       </div>
     </div>
   </div>
-  <div class="col-6 col-md-4 col-xl-2">
+  <div class="col-6 col-md-3">
     <div class="card kpi-card kpi-vencido">
       <div class="card-body">
         <span class="kpi-icon"><i class="bi bi-exclamation-triangle"></i></span>
@@ -104,11 +128,49 @@
     <div class="panel h-100">
       <div class="panel-header">
         <h2 class="panel-title"><i class="bi bi-bar-chart-line me-1"></i> Últimos 6 meses</h2>
-        <span class="help-chip">Ingresos vs. gastos vs. utilidad</span>
+        <span class="help-chip">Ingresos brutos, gastos totales y utilidad neta</span>
       </div>
       <div class="panel-body">
         <div style="position:relative;height:280px">
           <canvas id="dashboardChart"></canvas>
+        </div>
+        <div class="row g-2 small mt-3">
+          <div class="col-6 col-md-4">
+            <div class="d-flex justify-content-between gap-2 border-top pt-1">
+              <span class="text-secondary">Ingresos brutos</span>
+              <span class="money fw-semibold">{{ resumen.ingresos|money }}</span>
+            </div>
+          </div>
+          <div class="col-6 col-md-4">
+            <div class="d-flex justify-content-between gap-2 border-top pt-1">
+              <span class="text-secondary">Retención</span>
+              <span class="money fw-semibold">{{ resumen.retenciones|money }}</span>
+            </div>
+          </div>
+          <div class="col-6 col-md-4">
+            <div class="d-flex justify-content-between gap-2 border-top pt-1">
+              <span class="text-secondary">Comisión</span>
+              <span class="money fw-semibold">{{ resumen.comisiones|money }}</span>
+            </div>
+          </div>
+          <div class="col-6 col-md-4">
+            <div class="d-flex justify-content-between gap-2 border-top pt-1">
+              <span class="text-secondary">Ingreso neto</span>
+              <span class="money fw-semibold">{{ resumen.ingreso_neto|money }}</span>
+            </div>
+          </div>
+          <div class="col-6 col-md-4">
+            <div class="d-flex justify-content-between gap-2 border-top pt-1">
+              <span class="text-secondary">Gastos operativos</span>
+              <span class="money fw-semibold">{{ resumen.gastos_operativos|money }}</span>
+            </div>
+          </div>
+          <div class="col-6 col-md-4">
+            <div class="d-flex justify-content-between gap-2 border-top pt-1">
+              <span class="text-secondary">Utilidad</span>
+              <span class="money fw-semibold {{ 'text-money-neg' if resumen.utilidad < 0 else 'text-money-pos' }}">{{ resumen.utilidad|money }}</span>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -134,6 +196,36 @@
           <i class="bi bi-check2-circle fs-4 d-block mb-1"></i> Sin saldos pendientes.
         </div>
         {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-12">
+    <div class="panel">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title"><i class="bi bi-graph-up me-1"></i> Proyección del mes</h2>
+          <span class="text-secondary small">Caja real y proyectada: abonos + ajustes, no devengado.</span>
+        </div>
+        <div class="d-flex flex-wrap gap-2 align-items-center">
+          <span class="badge text-bg-success">Cobros: {{ proyeccion.proyeccion_cobros|money }}</span>
+          <span class="badge text-bg-danger">Pagos: {{ proyeccion.proyeccion_pagos|money }}</span>
+          <span class="badge text-bg-{{ 'success' if proyeccion.proyeccion_neto >= 0 else 'danger' }}">Neto: {{ proyeccion.proyeccion_neto|money }}</span>
+          <span class="badge text-bg-light border">Corte: {{ proyeccion.corte|fecha }}</span>
+        </div>
+      </div>
+      <div class="panel-body">
+        {% if proyeccion.sin_datos %}
+        <div class="alert alert-info mb-3" role="alert">
+          <i class="bi bi-info-circle me-1"></i>
+          Sin movimientos de caja registrados este mes; no hay base para proyectar.
+        </div>
+        {% endif %}
+        <div class="{{ 'd-none' if proyeccion.sin_datos else '' }}" style="position:relative;height:300px">
+          <canvas id="dashboardProjectionChart"></canvas>
+        </div>
       </div>
     </div>
   </div>
@@ -250,6 +342,9 @@
 {% endblock %}
 
 {% block scripts %}
+{% macro js_serie(values) -%}
+[{% for value in values %}{% if value is none %}null{% else %}{{ value|float }}{% endif %}{% if not loop.last %},{% endif %}{% endfor %}]
+{%- endmacro %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script>
   (function () {
@@ -281,6 +376,92 @@
         },
         scales: {
           y: { beginAtZero: true, ticks: { callback: function (v) { return '$' + v; } } }
+        }
+      }
+    });
+  })();
+
+  (function () {
+    var sinDatos = {{ proyeccion.sin_datos|tojson }};
+    var canvas = document.getElementById('dashboardProjectionChart');
+    if (!canvas || !window.Chart || sinDatos) return;
+    var labels = {{ proyeccion.labels|tojson }};
+    var cobrosReales = {{ js_serie(proyeccion.cobros_reales) }};
+    var cobrosProyectados = {{ js_serie(proyeccion.cobros_proyectados) }};
+    var pagosReales = {{ js_serie(proyeccion.pagos_reales) }};
+    var pagosProyectados = {{ js_serie(proyeccion.pagos_proyectados) }};
+    var money = function (value) {
+      return '$' + new Intl.NumberFormat('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value || 0);
+    };
+    new Chart(canvas, {
+      type: 'line',
+      data: {
+        labels: labels,
+        datasets: [
+          {
+            label: 'Cobros reales',
+            data: cobrosReales,
+            borderColor: '#127a52',
+            backgroundColor: 'rgba(18,122,82,.12)',
+            borderWidth: 2,
+            pointRadius: 0,
+            tension: .25,
+            spanGaps: false
+          },
+          {
+            label: 'Cobros proyectados',
+            data: cobrosProyectados,
+            borderColor: '#127a52',
+            backgroundColor: 'transparent',
+            borderWidth: 2,
+            borderDash: [6, 4],
+            pointRadius: 0,
+            tension: .25,
+            spanGaps: false
+          },
+          {
+            label: 'Pagos reales',
+            data: pagosReales,
+            borderColor: '#b02a37',
+            backgroundColor: 'rgba(176,42,55,.12)',
+            borderWidth: 2,
+            pointRadius: 0,
+            tension: .25,
+            spanGaps: false
+          },
+          {
+            label: 'Pagos proyectados',
+            data: pagosProyectados,
+            borderColor: '#b02a37',
+            backgroundColor: 'transparent',
+            borderWidth: 2,
+            borderDash: [6, 4],
+            pointRadius: 0,
+            tension: .25,
+            spanGaps: false
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: { position: 'bottom' },
+          tooltip: {
+            callbacks: {
+              label: function (ctx) {
+                return ctx.dataset.label + ': ' + money(ctx.parsed.y);
+              }
+            }
+          }
+        },
+        scales: {
+          x: { title: { display: true, text: 'Día del mes' } },
+          y: {
+            beginAtZero: true,
+            ticks: { callback: function (value) { return money(value); } }
+          }
         }
       }
     });

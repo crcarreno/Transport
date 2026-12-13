@@ -2,15 +2,28 @@ from datetime import datetime, timedelta
 
 from flask import (
     Blueprint,
+    abort,
+    current_app,
     flash,
     redirect,
     render_template,
     request,
+    send_from_directory,
     url_for,
 )
 from flask_login import current_user, login_required
 from sqlalchemy import or_
+from werkzeug.utils import secure_filename
 
+from app.backup import (
+    BackupError,
+    bloqueo_restauracion,
+    carpeta_respaldos,
+    crear_respaldo,
+    eliminar_respaldo as borrar_archivo_respaldo,
+    listar_respaldos,
+    restaurar_respaldo,
+)
 from app.extensions import db
 from app.logging_db import registrar_log
 from app.models import LogSistema, Usuario
@@ -268,3 +281,150 @@ def usuario_eliminar(id):
 @admin_required
 def permisos():
     return render_template("configuracion/permisos.html", roles=ROLES)
+
+
+def _nombres_respaldos():
+    return {item["name"] for item in listar_respaldos()}
+
+
+def _error_respaldo(error):
+    current_app.logger.exception("Error de respaldo/restauración")
+    registrar_log("ERROR", f"Respaldo/restauración: {error}", logger="configuracion")
+    flash(str(error), "danger")
+
+
+@bp.route("/backups")
+@login_required
+@admin_required
+def backups():
+    return render_template(
+        "configuracion/backups.html",
+        respaldos=listar_respaldos(),
+        max_upload_mb=max(
+            1, int(current_app.config.get("MAX_CONTENT_LENGTH", 0)) // (1024 * 1024)
+        ),
+    )
+
+
+@bp.route("/backups/crear", methods=["POST"])
+@login_required
+@admin_required
+def backup_crear():
+    try:
+        path = crear_respaldo()
+        registrar_log(
+            "INFO",
+            f"Respaldo de base de datos creado: {path.name}",
+            logger="configuracion",
+        )
+        flash(
+            f"Respaldo creado: {path.name}. Puede descargarlo desde la lista.",
+            "success",
+        )
+    except BackupError as error:
+        _error_respaldo(error)
+    return redirect(url_for("configuracion.backups"))
+
+
+@bp.route("/backups/<name>/descargar")
+@login_required
+@admin_required
+def backup_descargar(name):
+    if name not in _nombres_respaldos():
+        abort(404)
+    return send_from_directory(
+        str(carpeta_respaldos()),
+        name,
+        as_attachment=True,
+        download_name=name,
+    )
+
+
+@bp.route("/backups/<name>/restaurar", methods=["POST"])
+@login_required
+@admin_required
+def backup_restaurar(name):
+    if name not in _nombres_respaldos():
+        abort(404)
+    if (request.form.get("confirmacion") or "").strip().upper() != "RESTAURAR":
+        flash("Escriba RESTAURAR para confirmar la restauración.", "danger")
+        return redirect(url_for("configuracion.backups"))
+
+    try:
+        with bloqueo_restauracion():
+            safety = restaurar_respaldo(carpeta_respaldos() / name)
+        registrar_log(
+            "WARNING",
+            f"Base de datos restaurada desde {name}. Seguridad: {safety.name}",
+            logger="configuracion",
+        )
+        flash(
+            f"Restauración completada desde {name}. Se creó el respaldo de "
+            f"seguridad {safety.name}. Reinicie el servicio para descartar "
+            "conexiones antiguas.",
+            "warning",
+        )
+    except BackupError as error:
+        _error_respaldo(error)
+    return redirect(url_for("configuracion.backups"))
+
+
+@bp.route("/backups/restaurar-subir", methods=["POST"])
+@login_required
+@admin_required
+def backup_restaurar_subir():
+    if (request.form.get("confirmacion") or "").strip().upper() != "RESTAURAR":
+        flash("Escriba RESTAURAR para confirmar la restauración.", "danger")
+        return redirect(url_for("configuracion.backups"))
+
+    archivo = request.files.get("archivo")
+    if archivo is None or not archivo.filename:
+        flash("Seleccione un archivo .sql o .sql.gz.", "danger")
+        return redirect(url_for("configuracion.backups"))
+
+    nombre = secure_filename(archivo.filename)
+    if not (nombre.lower().endswith(".sql") or nombre.lower().endswith(".sql.gz")):
+        flash("El archivo debe ser .sql o .sql.gz.", "danger")
+        return redirect(url_for("configuracion.backups"))
+
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    destino = carpeta_respaldos() / f"subido_{stamp}_{nombre}"
+    try:
+        archivo.save(destino)
+    except OSError as error:
+        _error_respaldo(BackupError(f"No se pudo guardar el archivo: {error}"))
+        return redirect(url_for("configuracion.backups"))
+
+    try:
+        with bloqueo_restauracion():
+            safety = restaurar_respaldo(destino)
+        registrar_log(
+            "WARNING",
+            f"Base de datos restaurada desde archivo subido {destino.name}. "
+            f"Seguridad: {safety.name}",
+            logger="configuracion",
+        )
+        flash(
+            f"Restauración completada desde {destino.name}. Se creó el respaldo "
+            f"de seguridad {safety.name}. Reinicie el servicio para descartar "
+            "conexiones antiguas.",
+            "warning",
+        )
+    except BackupError as error:
+        _error_respaldo(error)
+    return redirect(url_for("configuracion.backups"))
+
+
+@bp.route("/backups/<name>/eliminar", methods=["POST"])
+@login_required
+@admin_required
+def backup_eliminar(name):
+    try:
+        borrar_archivo_respaldo(name)
+        registrar_log(
+            "INFO", f"Respaldo eliminado: {name}", logger="configuracion"
+        )
+        flash("Respaldo eliminado.", "success")
+    except BackupError as error:
+        _error_respaldo(error)
+    return redirect(url_for("configuracion.backups"))

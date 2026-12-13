@@ -75,7 +75,7 @@ def _empresa_from_form(empresa):
     empresa.notas = (request.form.get("notas") or "").strip() or None
     empresa.retencion_pct = parse_decimal(
         request.form.get("retencion_pct"),
-        empresa.retencion_pct if empresa.retencion_pct is not None else Decimal("1.00"),
+        empresa.retencion_pct if empresa.retencion_pct is not None else Decimal("0"),
     )
     empresa.comision_pct = parse_decimal(
         request.form.get("comision_pct"),

@@ -112,6 +112,10 @@
            href="{{ url_for('configuracion.permisos') }}">
           <i class="bi bi-shield-lock"></i> Permisos
         </a>
+        <a class="nav-link ps-4 {{ 'active' if ep.startswith('configuracion.backup') else '' }}"
+           href="{{ url_for('configuracion.backups') }}">
+          <i class="bi bi-archive"></i> Respaldos
+        </a>
       </div>
       {% endif %}
     </nav>

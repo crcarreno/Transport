@@ -24,6 +24,12 @@ _DEFAULT_UPLOAD_FOLDER = os.path.join(
     "viajes",
 )
 
+_DEFAULT_BACKUP_FOLDER = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "instance",
+    "backups",
+)
+
 
 class Config:
     SECRET_KEY = os.getenv("SECRET_KEY", "change-me")
@@ -36,5 +42,14 @@ class Config:
 
     # Imágenes de guía por viaje. El límite total del request permite subir
     # varias imágenes; el límite duro por archivo se valida en el blueprint.
-    MAX_CONTENT_LENGTH = int(os.getenv("MAX_CONTENT_LENGTH", 25 * 1024 * 1024))
+    # También permite subir respaldos SQL desde Configuración.
+    MAX_CONTENT_LENGTH = int(os.getenv("MAX_CONTENT_LENGTH", 512 * 1024 * 1024))
     UPLOAD_FOLDER = os.getenv("UPLOAD_FOLDER", _DEFAULT_UPLOAD_FOLDER)
+
+    # Respaldos de base de datos.
+    BACKUP_FOLDER = os.getenv("BACKUP_FOLDER", _DEFAULT_BACKUP_FOLDER)
+    BACKUP_KEEP = int(os.getenv("BACKUP_KEEP", "20"))
+    BACKUP_TIMEOUT = int(os.getenv("BACKUP_TIMEOUT", "3600"))
+    RESTORE_TIMEOUT = int(os.getenv("RESTORE_TIMEOUT", "7200"))
+    MYSQLDUMP_BIN = os.getenv("MYSQLDUMP_BIN", "")
+    MYSQL_BIN = os.getenv("MYSQL_BIN", "")

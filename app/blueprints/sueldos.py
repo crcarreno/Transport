@@ -24,6 +24,7 @@ from app.services import (
     generar_liquidacion_sueldo,
     pagado_del_mes,
     quincena_fechas,
+    vecinos_navegacion,
 )
 from app.urls import current_return, safe_return
 from app.utils import parse_date, parse_decimal, parse_int, truthy
@@ -301,6 +302,12 @@ def detalle(id):
         liquidacion.mes,
         excluir_id=liquidacion.id,
     )
+    nav_prev_id, nav_next_id = vecinos_navegacion(
+        LiquidacionSueldo.query,
+        liquidacion,
+        LiquidacionSueldo.fecha_pago,
+        LiquidacionSueldo.id,
+    )
     return render_template(
         "sueldos/detalle.html",
         liquidacion=liquidacion,
@@ -308,6 +315,8 @@ def detalle(id):
         viajes=liquidacion.viajes,
         pagado_mes=pagado_mes,
         return_to=return_to,
+        nav_prev_id=nav_prev_id,
+        nav_next_id=nav_next_id,
     )
 
 

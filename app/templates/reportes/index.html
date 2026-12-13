@@ -94,6 +94,36 @@
       </div>
     </div>
   </div>
+  <div class="col-6 col-lg-2">
+    <div class="card kpi-card kpi-retencion">
+      <div class="card-body">
+        <div>
+          <div class="kpi-label">Retención</div>
+          <div class="kpi-value">{{ resumen.retenciones|money }}</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-2">
+    <div class="card kpi-card kpi-comision">
+      <div class="card-body">
+        <div>
+          <div class="kpi-label">Comisión</div>
+          <div class="kpi-value">{{ resumen.comisiones|money }}</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-2">
+    <div class="card kpi-card kpi-ingresos">
+      <div class="card-body">
+        <div>
+          <div class="kpi-label">Ingreso neto</div>
+          <div class="kpi-value">{{ resumen.ingreso_neto|money }}</div>
+        </div>
+      </div>
+    </div>
+  </div>
 </div>
 
 <div class="panel mb-4">
@@ -105,6 +135,9 @@
           <th>Empresa</th>
           <th class="text-end">Viajes</th>
           <th class="text-end">Facturado</th>
+          <th class="text-end">Retención</th>
+          <th class="text-end">Comisión</th>
+          <th class="text-end">Ingreso neto</th>
           <th class="text-end">Cobrado</th>
           <th class="text-end">Pendiente</th>
         </tr>
@@ -115,11 +148,14 @@
           <td class="fw-semibold">{{ item.empresa }}</td>
           <td class="text-end">{{ item.viajes }}</td>
           <td class="text-end money">{{ item.facturado|money }}</td>
+          <td class="text-end money">{{ item.retencion|money }}</td>
+          <td class="text-end money">{{ item.comision|money }}</td>
+          <td class="text-end money">{{ item.ingreso_neto|money }}</td>
           <td class="text-end money">{{ item.cobrado|money }}</td>
           <td class="text-end money">{{ item.pendiente|money }}</td>
         </tr>
         {% else %}
-        <tr><td colspan="5" class="text-center text-secondary py-4">Sin movimientos en el período.</td></tr>
+        <tr><td colspan="8" class="text-center text-secondary py-4">Sin movimientos en el período.</td></tr>
         {% endfor %}
       </tbody>
     </table>
@@ -135,7 +171,9 @@
           <th>Ruta</th>
           <th class="text-end">Viajes</th>
           <th class="text-end">Ingresos</th>
-          <th class="text-end">Costos</th>
+          <th class="text-end">Retención</th>
+          <th class="text-end">Comisión</th>
+          <th class="text-end">Gastos</th>
           <th class="text-end">Utilidad</th>
         </tr>
       </thead>
@@ -145,11 +183,13 @@
           <td class="fw-semibold">{{ item.ruta }}</td>
           <td class="text-end">{{ item.viajes }}</td>
           <td class="text-end money">{{ item.ingresos|money }}</td>
-          <td class="text-end money">{{ item.costos|money }}</td>
+          <td class="text-end money">{{ item.retencion|money }}</td>
+          <td class="text-end money">{{ item.comision|money }}</td>
+          <td class="text-end money">{{ item.gastos|money }}</td>
           <td class="text-end money {{ 'text-money-neg' if item.utilidad < 0 else 'text-money-pos' }}">{{ item.utilidad|money }}</td>
         </tr>
         {% else %}
-        <tr><td colspan="5" class="text-center text-secondary py-4">Sin viajes en el período.</td></tr>
+        <tr><td colspan="7" class="text-center text-secondary py-4">Sin viajes en el período.</td></tr>
         {% endfor %}
       </tbody>
     </table>
@@ -164,6 +204,8 @@
         <tr>
           <th>Mes</th>
           <th class="text-end">Ingresos</th>
+          <th class="text-end">Retención</th>
+          <th class="text-end">Comisión</th>
           <th class="text-end">Gastos</th>
           <th class="text-end">Utilidad</th>
         </tr>
@@ -173,11 +215,13 @@
         <tr>
           <td class="fw-semibold">{{ item.label }}</td>
           <td class="text-end money">{{ item.ingresos|money }}</td>
+          <td class="text-end money">{{ item.retencion|money }}</td>
+          <td class="text-end money">{{ item.comision|money }}</td>
           <td class="text-end money">{{ item.gastos|money }}</td>
           <td class="text-end money {{ 'text-money-neg' if item.utilidad < 0 else 'text-money-pos' }}">{{ item.utilidad|money }}</td>
         </tr>
         {% else %}
-        <tr><td colspan="4" class="text-center text-secondary py-4">Sin datos en el período.</td></tr>
+        <tr><td colspan="6" class="text-center text-secondary py-4">Sin datos en el período.</td></tr>
         {% endfor %}
       </tbody>
     </table>

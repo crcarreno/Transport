@@ -339,6 +339,8 @@
     var currentItems = [];
     var chofer = document.getElementById('chofer_id');
     var pctChofer = document.getElementById('pct_chofer');
+    var retencion = document.getElementById('retencion_pct');
+    var comision = document.getElementById('comision_pct');
     var editando = form.dataset.editing === '1';
     var manualPct = pctChofer ? pctChofer.value !== '' : false;
     var pctModalEl = document.getElementById('pctMismatchModal');
@@ -518,21 +520,45 @@
         .catch(function () { fillCategorias([], ''); });
     }
 
+    function aplicarDescuentosPorDefecto() {
+      if (!empresa || !empresa.value) return;
+      var opcion = empresa.options[empresa.selectedIndex];
+      if (!opcion) return;
+      if (retencion) retencion.value = Number(opcion.dataset.retencion || 0).toFixed(2);
+      if (comision) comision.value = Number(opcion.dataset.comision || 0).toFixed(2);
+    }
+
     function recalcular() {
       var totalTarifa = parseNumber(tarifa ? tarifa.value : 0);
       var pctChofer = parseNumber(document.getElementById('pct_chofer').value);
       var pctCia = parseNumber(document.getElementById('pct_cia').value);
+      var pctRetencion = parseNumber(retencion ? retencion.value : 0);
+      var pctComision = parseNumber(comision ? comision.value : 0);
       var valorChofer = totalTarifa * pctChofer / 100;
+      var montoRetencion = totalTarifa * pctRetencion / 100;
+      var montoComision = totalTarifa * pctComision / 100;
+      var estiva = ['estiva_chofer', 'estiba_ayudante']
+        .reduce(function (total, id) {
+          var el = document.getElementById(id);
+          return total + parseNumber(el ? el.value : 0);
+        }, 0);
+      var neto = totalTarifa + estiva - montoRetencion - montoComision;
 
-      var costos = ['peaje', 'viatico', 'otros_gastos', 'estiva_chofer', 'estiba_ayudante']
+      var costos = ['peaje', 'viatico', 'otros_gastos']
         .reduce(function (total, id) {
           var el = document.getElementById(id);
           return total + parseNumber(el ? el.value : 0);
         }, valorChofer);
 
-      var utilidad = totalTarifa - costos;
+      var utilidad = totalTarifa - costos - montoComision - montoRetencion;
 
       setText('calc_tarifa', formatMoney(totalTarifa));
+      setText('calc_retencion', formatMoney(montoRetencion));
+      setText('calc_comision', formatMoney(montoComision));
+      setText('calc_retencion_resumen', formatMoney(montoRetencion));
+      setText('calc_comision_resumen', formatMoney(montoComision));
+      setText('calc_neto', formatMoney(neto));
+      setText('calc_estiva', formatMoney(estiva));
       setText('calc_valor_chofer', formatMoney(valorChofer));
       setText('calc_costos', formatMoney(costos));
       setText('calc_utilidad', formatMoney(utilidad));
@@ -541,8 +567,12 @@
         utilidadEl.classList.toggle('text-money-neg', utilidad < 0);
         utilidadEl.classList.toggle('text-money-pos', utilidad >= 0);
       }
+      var netoEl = document.getElementById('calc_neto');
+      if (netoEl) {
+        netoEl.classList.toggle('text-money-neg', neto < 0);
+      }
       if (pctCia || pctChofer) {
-        setText('calc_pct_cia', pctCia ? pctCia + ' %' : '—');
+        setText('calc_pct_cia', pctCia ? pctCia + ' %' : '-');
       }
     }
 
@@ -597,6 +627,7 @@
       }
 
       cargarCategorias('');
+      if (cambioEmpresa) aplicarDescuentosPorDefecto();
       recalcular();
       if (empresa.value) buscarRutas();
       aplicarPctPorDefecto(true);
@@ -615,8 +646,8 @@
       }
     });
 
-    ['tarifa', 'pct_chofer', 'pct_cia', 'peaje', 'viatico',
-      'otros_gastos', 'estiva_chofer', 'estiba_ayudante'].forEach(function (id) {
+    ['tarifa', 'pct_chofer', 'pct_cia', 'retencion_pct', 'comision_pct',
+      'peaje', 'viatico', 'otros_gastos', 'estiva_chofer', 'estiba_ayudante'].forEach(function (id) {
       var el = document.getElementById(id);
       if (el) el.addEventListener('input', recalcular);
     });
@@ -763,6 +794,7 @@
     consultarViaticoDia();
 
     aplicarPctPorDefecto(false);
+    if (!editando) aplicarDescuentosPorDefecto();
     cargarCategorias(selectedCategoria);
     recalcular();
   }
