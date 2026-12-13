@@ -4,7 +4,7 @@ import unicodedata
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import func
+from sqlalchemy import func, or_
 
 from app.extensions import db
 from app.models import (
@@ -249,6 +249,8 @@ def _sync_viaje_viatico(viaje):
 
 
 def _sync_gasto_documento(gasto):
+    if gasto.id is None:
+        db.session.flush()
     documento = Documento.query.filter_by(gasto_id=gasto.id, tipo="pago").first()
     monto = _dec(gasto.monto)
 
@@ -270,6 +272,16 @@ def _sync_gasto_documento(gasto):
         return documento
 
     if documento is not None:
+        vinculado = LiquidacionSueldo.query.filter(
+            or_(
+                LiquidacionSueldo.documento_id == documento.id,
+                LiquidacionSueldo.documento_estiva_id == documento.id,
+            )
+        ).first()
+        if vinculado is not None:
+            # Un documento de liquidacion no debe borrarse desde el gasto.
+            recalcular_estado_documento(documento)
+            return documento
         if any(not a.anulado for a in documento.abonos):
             recalcular_estado_documento(documento)
         else:
@@ -308,10 +320,23 @@ def eliminar_viaje(viaje):
 
 def eliminar_gasto(gasto):
     documento = Documento.query.filter_by(gasto_id=gasto.id, tipo="pago").first()
-    if documento is not None and any(not a.anulado for a in documento.abonos):
-        raise ValueError(
-            "El gasto tiene pagos registrados; elimine primero los abonos."
-        )
+    if documento is not None:
+        vinculado = LiquidacionSueldo.query.filter(
+            or_(
+                LiquidacionSueldo.documento_id == documento.id,
+                LiquidacionSueldo.documento_estiva_id == documento.id,
+            )
+        ).first()
+        if vinculado is not None:
+            raise ValueError(
+                "El gasto está vinculado a una liquidación de sueldo; "
+                "anule la liquidación primero."
+            )
+        if any(not a.anulado for a in documento.abonos):
+            raise ValueError(
+                "El gasto tiene pagos registrados; elimine primero los abonos."
+            )
+        db.session.delete(documento)
     db.session.delete(gasto)
 
 
