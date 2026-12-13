@@ -1,0 +1,87 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import badge_estado %}
+
+{% block title %}Costos fijos{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <div>
+    <h1 class="h3 mb-1">Costos fijos</h1>
+    <p class="text-secondary mb-0">Gastos recurrentes de la operación.</p>
+  </div>
+  <a class="btn btn-primary" href="{{ url_for('catalogos.costo_fijo_nuevo') }}">
+    <i class="bi bi-plus-lg me-1"></i> Nuevo costo fijo
+  </a>
+</div>
+
+<div class="panel mb-3">
+  <div class="panel-header">
+    <h2 class="panel-title"><i class="bi bi-calendar-plus me-1"></i> Generar costos fijos del mes</h2>
+  </div>
+  <div class="panel-body">
+    <p class="text-secondary mb-3">
+      Se crearán los gastos del período según la periodicidad de cada costo: mensual en su día
+      de vencimiento (o el último día del mes), quincenal los días 15 y último, y semanal los
+      días 1, 8, 15, 22 y 29.
+    </p>
+    <form class="row g-2 align-items-end" method="post" action="{{ url_for('catalogos.generar_costos_fijos') }}">
+      <input type="hidden" name="return_to" value="{{ return_to or '' }}">
+      <div class="col-sm-6 col-md-4">
+        <label class="form-label" for="periodo">Período</label>
+        <input type="month" class="form-control" id="periodo" name="periodo" value="{{ periodo_actual }}" required>
+      </div>
+      <div class="col-sm-6 col-md-3">
+        <button class="btn btn-primary w-100" type="submit">
+          <i class="bi bi-gear me-1"></i> Generar
+        </button>
+      </div>
+    </form>
+    <p class="small text-secondary mb-0 mt-3">
+      Se crearán gastos pendientes y cuentas por pagar; si ya existen, se omiten.
+    </p>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="table-responsive">
+    <table class="table table-app">
+      <thead>
+        <tr>
+          <th>Concepto</th>
+          <th>Empresa / Acreedor</th>
+          <th class="text-end">Monto</th>
+          <th>Periodicidad</th>
+          <th class="text-end">Día venc.</th>
+          <th>Estado</th>
+          <th class="acciones">Acciones</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in items %}
+        <tr>
+          <td class="fw-semibold">{{ item.concepto }}</td>
+          <td>{{ item.empresa.nombre if item.empresa else (item.acreedor_nombre or '—') }}</td>
+          <td class="text-end money">{{ item.monto|money }}</td>
+          <td class="text-capitalize">{{ item.periodicidad }}</td>
+          <td class="text-end">{{ item.dia_vencimiento or '—' }}</td>
+          <td>{{ badge_estado('activo' if item.activo else 'inactivo') }}</td>
+          <td class="acciones">
+            <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('catalogos.costo_fijo_editar', id=item.id) }}">
+              <i class="bi bi-pencil"></i>
+            </a>
+            <form class="d-inline" method="post" action="{{ url_for('catalogos.costo_fijo_eliminar', id=item.id) }}">
+              <button class="btn btn-sm btn-outline-danger" type="submit"
+                      onclick="return confirm('¿Eliminar el costo fijo {{ item.concepto }}?');">
+                <i class="bi bi-trash"></i>
+              </button>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="text-center text-secondary py-4">Sin costos fijos registrados.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

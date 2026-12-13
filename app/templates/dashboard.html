@@ -1,0 +1,286 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import badge_estado, badge_tipo_doc, badge_vencido %}
+
+{% block title %}Dashboard{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-4">
+  <div>
+    <h1 class="h3 mb-1">Dashboard</h1>
+    <p class="text-secondary mb-0">
+      Resumen del {{ mes_desde|fecha }} al {{ mes_hasta|fecha }} · {{ today|fecha }}
+    </p>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    <a class="btn btn-primary" href="{{ url_for('viajes.nuevo') }}">
+      <i class="bi bi-plus-lg me-1"></i> Nuevo viaje
+    </a>
+    <a class="btn btn-outline-primary" href="{{ url_for('gastos.nuevo') }}">
+      <i class="bi bi-receipt me-1"></i> Nuevo gasto
+    </a>
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-6 col-md-4 col-xl-2">
+    <div class="card kpi-card kpi-ingresos">
+      <div class="card-body">
+        <span class="kpi-icon"><i class="bi bi-arrow-down-circle"></i></span>
+        <div class="min-w-0">
+          <div class="kpi-label">Ingresos</div>
+          <div class="kpi-value">{{ ingresos|money }}</div>
+          <div class="kpi-sub">{{ resumen.viajes }} viaje(s)</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-4 col-xl-2">
+    <div class="card kpi-card kpi-gastos">
+      <div class="card-body">
+        <span class="kpi-icon"><i class="bi bi-arrow-up-circle"></i></span>
+        <div class="min-w-0">
+          <div class="kpi-label">Gastos</div>
+          <div class="kpi-value">{{ gastos|money }}</div>
+          <div class="kpi-sub">del período</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-4 col-xl-2">
+    <div class="card kpi-card kpi-utilidad">
+      <div class="card-body">
+        <span class="kpi-icon"><i class="bi bi-graph-up-arrow"></i></span>
+        <div class="min-w-0">
+          <div class="kpi-label">Utilidad</div>
+          <div class="kpi-value {{ 'text-money-neg' if utilidad < 0 else 'text-money-pos' }}">{{ utilidad|money }}</div>
+          <div class="kpi-sub">ingresos − gastos</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-4 col-xl-2">
+    <div class="card kpi-card kpi-cxc">
+      <div class="card-body">
+        <span class="kpi-icon"><i class="bi bi-cash-coin"></i></span>
+        <div class="min-w-0">
+          <div class="kpi-label">Por cobrar</div>
+          <div class="kpi-value">{{ cxc|money }}</div>
+          <div class="kpi-sub">{{ resumen.cobrado|money }} cobrado</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-4 col-xl-2">
+    <div class="card kpi-card kpi-cxp">
+      <div class="card-body">
+        <span class="kpi-icon"><i class="bi bi-credit-card"></i></span>
+        <div class="min-w-0">
+          <div class="kpi-label">Por pagar</div>
+          <div class="kpi-value">{{ cxp|money }}</div>
+          <div class="kpi-sub">{{ resumen.pagado|money }} pagado</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-4 col-xl-2">
+    <div class="card kpi-card kpi-vencido">
+      <div class="card-body">
+        <span class="kpi-icon"><i class="bi bi-exclamation-triangle"></i></span>
+        <div class="min-w-0">
+          <div class="kpi-label">Vencidos</div>
+          <div class="kpi-value">{{ vencidos|sum(attribute='saldo')|money }}</div>
+          <div class="kpi-sub">{{ vencidos|length }} documento(s)</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-xl-8">
+    <div class="panel h-100">
+      <div class="panel-header">
+        <h2 class="panel-title"><i class="bi bi-bar-chart-line me-1"></i> Últimos 6 meses</h2>
+        <span class="help-chip">Ingresos vs. gastos vs. utilidad</span>
+      </div>
+      <div class="panel-body">
+        <div style="position:relative;height:280px">
+          <canvas id="dashboardChart"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-xl-4">
+    <div class="panel h-100">
+      <div class="panel-header">
+        <h2 class="panel-title"><i class="bi bi-people me-1"></i> Top deudores</h2>
+        <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('cuentas.por_cobrar') }}">Ver todo</a>
+      </div>
+      <div class="panel-body p-0">
+        {% if top_empresas %}
+        <ul class="list-group list-group-flush">
+          {% for item in top_empresas %}
+          <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
+            <span class="text-truncate">{{ item.empresa }}</span>
+            <span class="money fw-semibold">{{ item.pendiente|money }}</span>
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <div class="text-center text-secondary py-4">
+          <i class="bi bi-check2-circle fs-4 d-block mb-1"></i> Sin saldos pendientes.
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-6">
+    <div class="panel h-100">
+      <div class="panel-header">
+        <h2 class="panel-title"><i class="bi bi-alarm me-1"></i> Próximos 7 días</h2>
+        <span class="badge text-bg-warning">{{ vencimientos_7|length }}</span>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-app">
+          <thead>
+            <tr>
+              <th>Documento</th>
+              <th>Empresa / Acreedor</th>
+              <th class="text-end">Saldo</th>
+              <th>Vence</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for documento in vencimientos_7 %}
+            <tr>
+              <td>
+                <a href="{{ url_for('cuentas.detalle', id=documento.id) }}">#{{ documento.id }}</a>
+                {{ badge_tipo_doc(documento.tipo) }}
+              </td>
+              <td>{{ documento.empresa.nombre if documento.empresa else (documento.acreedor_nombre or 'Sin empresa') }}</td>
+              <td class="text-end money">{{ documento.saldo|money }}</td>
+              <td class="text-nowrap">{{ documento.fecha_vencimiento|fecha }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4" class="text-center text-secondary py-4">Sin vencimientos próximos.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="panel h-100">
+      <div class="panel-header">
+        <h2 class="panel-title"><i class="bi bi-calendar-week me-1"></i> Próximos 30 días</h2>
+        <span class="badge text-bg-info">{{ vencimientos_30|length }}</span>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-app">
+          <thead>
+            <tr>
+              <th>Documento</th>
+              <th>Empresa / Acreedor</th>
+              <th class="text-end">Saldo</th>
+              <th>Vence</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for documento in vencimientos_30 %}
+            <tr>
+              <td>
+                <a href="{{ url_for('cuentas.detalle', id=documento.id) }}">#{{ documento.id }}</a>
+                {{ badge_tipo_doc(documento.tipo) }}
+              </td>
+              <td>{{ documento.empresa.nombre if documento.empresa else (documento.acreedor_nombre or 'Sin empresa') }}</td>
+              <td class="text-end money">{{ documento.saldo|money }}</td>
+              <td class="text-nowrap">{{ documento.fecha_vencimiento|fecha }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4" class="text-center text-secondary py-4">Sin vencimientos en 30 días.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% if vencidos %}
+<div class="panel mt-3 border-danger-subtle">
+  <div class="panel-header">
+    <h2 class="panel-title text-danger"><i class="bi bi-exclamation-octagon me-1"></i> Documentos vencidos</h2>
+    <a class="btn btn-sm btn-outline-danger" href="{{ url_for('cuentas.por_cobrar') }}">Gestionar cobros</a>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-app">
+      <thead>
+        <tr>
+          <th>Documento</th>
+          <th>Empresa / Acreedor</th>
+          <th class="text-end">Saldo</th>
+          <th>Venció</th>
+          <th>Estado</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for documento in vencidos %}
+        <tr>
+          <td>
+            <a href="{{ url_for('cuentas.detalle', id=documento.id) }}">#{{ documento.id }}</a>
+            {{ badge_tipo_doc(documento.tipo) }}
+          </td>
+          <td>{{ documento.empresa.nombre if documento.empresa else (documento.acreedor_nombre or 'Sin empresa') }}</td>
+          <td class="text-end money">{{ documento.saldo|money }}</td>
+          <td class="text-nowrap text-danger">{{ documento.fecha_vencimiento|fecha }}</td>
+          <td>{{ badge_estado(documento.estado) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+  (function () {
+    var data = {{ chart|tojson }};
+    var canvas = document.getElementById('dashboardChart');
+    if (!canvas || !window.Chart) return;
+    new Chart(canvas, {
+      type: 'bar',
+      data: {
+        labels: data.labels,
+        datasets: [
+          { label: 'Ingresos', data: data.ingresos, backgroundColor: 'rgba(18,122,82,.75)', borderRadius: 6 },
+          { label: 'Gastos', data: data.gastos, backgroundColor: 'rgba(176,42,55,.7)', borderRadius: 6 },
+          { label: 'Utilidad', data: data.utilidad, type: 'line', borderColor: '#0f4c81', backgroundColor: 'rgba(15,76,129,.12)', tension: .3, fill: true, pointRadius: 3 }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { position: 'bottom' },
+          tooltip: {
+            callbacks: {
+              label: function (ctx) {
+                return ctx.dataset.label + ': $' + new Intl.NumberFormat('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(ctx.parsed.y || 0);
+              }
+            }
+          }
+        },
+        scales: {
+          y: { beginAtZero: true, ticks: { callback: function (v) { return '$' + v; } } }
+        }
+      }
+    });
+  })();
+</script>
+{% endblock %}

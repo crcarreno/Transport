@@ -1,0 +1,59 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import badge_estado %}
+
+{% block title %}Choferes{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <div>
+    <h1 class="h3 mb-1">Choferes</h1>
+    <p class="text-secondary mb-0">Conductores y su porcentaje de comisión.</p>
+  </div>
+  <a class="btn btn-primary" href="{{ url_for('catalogos.chofer_nuevo') }}">
+    <i class="bi bi-plus-lg me-1"></i> Nuevo chofer
+  </a>
+</div>
+
+<div class="panel">
+  <div class="table-responsive">
+    <table class="table table-app">
+      <thead>
+        <tr>
+          <th>Nombre</th>
+          <th>Cédula</th>
+          <th>Licencia</th>
+          <th>Teléfono</th>
+          <th class="text-end">% Conductor</th>
+          <th>Estado</th>
+          <th class="acciones">Acciones</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in items %}
+        <tr>
+          <td class="fw-semibold">{{ item.nombre }}</td>
+          <td>{{ item.cedula or '—' }}</td>
+          <td>{{ item.licencia or '—' }}</td>
+          <td>{{ item.telefono or '—' }}</td>
+          <td class="text-end">{{ item.pct_conductor }} %</td>
+          <td>{{ badge_estado('activo' if item.activo else 'inactivo') }}</td>
+          <td class="acciones">
+            <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('catalogos.chofer_editar', id=item.id) }}">
+              <i class="bi bi-pencil"></i>
+            </a>
+            <form class="d-inline" method="post" action="{{ url_for('catalogos.chofer_eliminar', id=item.id) }}">
+              <button class="btn btn-sm btn-outline-danger" type="submit"
+                      onclick="return confirm('¿Eliminar al chofer {{ item.nombre }}?');">
+                <i class="bi bi-trash"></i>
+              </button>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="text-center text-secondary py-4">Sin choferes registrados.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

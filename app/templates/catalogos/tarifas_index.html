@@ -1,0 +1,81 @@
+{% extends 'base.html' %}
+
+{% block title %}Tarifas{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <div>
+    <h1 class="h3 mb-1">Tarifas</h1>
+    <p class="text-secondary mb-0">Valor del servicio por empresa, ruta y categoría.</p>
+  </div>
+  <a class="btn btn-primary" href="{{ url_for('catalogos.tarifa_nuevo', return_to=return_to) }}">
+    <i class="bi bi-plus-lg me-1"></i> Nueva tarifa
+  </a>
+</div>
+
+<div class="panel mb-3">
+  <div class="panel-body">
+    <form class="row g-2 align-items-end" method="get" action="{{ url_for('catalogos.tarifas') }}">
+      <div class="col-sm-6 col-md-4">
+        <label class="form-label" for="empresa_id">Filtrar por empresa</label>
+        <select class="form-select" id="empresa_id" name="empresa_id">
+          <option value="">Todas las empresas</option>
+          {% for empresa in empresas %}
+          <option value="{{ empresa.id }}" {% if empresa_id == empresa.id %}selected{% endif %}>{{ empresa.nombre }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-sm-6 col-md-3">
+        <button class="btn btn-outline-primary w-100" type="submit">
+          <i class="bi bi-funnel me-1"></i> Filtrar
+        </button>
+      </div>
+      {% if empresa_id %}
+      <div class="col-sm-6 col-md-3">
+        <a class="btn btn-link w-100" href="{{ url_for('catalogos.tarifas') }}">Limpiar filtro</a>
+      </div>
+      {% endif %}
+    </form>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="table-responsive">
+    <table class="table table-app">
+      <thead>
+        <tr>
+          <th>Empresa</th>
+          <th>Ruta</th>
+          <th>Categoría</th>
+          <th class="text-end">Valor</th>
+          <th class="acciones">Acciones</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in items %}
+        <tr>
+          <td class="fw-semibold">{{ item.empresa.nombre if item.empresa else '—' }}</td>
+          <td>{{ item.ruta.nombre if item.ruta else '—' }}</td>
+          <td>{{ item.categoria.codigo if item.categoria else '—' }}</td>
+          <td class="text-end money">{{ item.valor|money }}</td>
+          <td class="acciones">
+            <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('catalogos.tarifa_editar', id=item.id, return_to=return_to) }}">
+              <i class="bi bi-pencil"></i>
+            </a>
+            <form class="d-inline" method="post" action="{{ url_for('catalogos.tarifa_eliminar', id=item.id) }}">
+              <input type="hidden" name="return_to" value="{{ return_to or '' }}">
+              <button class="btn btn-sm btn-outline-danger" type="submit"
+                      onclick="return confirm('¿Eliminar esta tarifa?');">
+                <i class="bi bi-trash"></i>
+              </button>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="text-center text-secondary py-4">Sin tarifas registradas.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

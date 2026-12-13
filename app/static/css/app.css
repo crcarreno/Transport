@@ -1,0 +1,325 @@
+/* ============================================================
+   Transporte · Contabilidad
+   Estilos propios del panel administrativo
+   ============================================================ */
+
+:root {
+  --sidebar-width: 258px;
+  --brand: #0f4c81;
+  --brand-dark: #0b2f4d;
+  --brand-darker: #082236;
+  --bg: #f3f5f8;
+  --ink: #1f2d3d;
+  --muted: #6b7a8c;
+  --line: #e3e8ef;
+  --radius: .85rem;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-size: .925rem;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+a { text-decoration: none; }
+
+/* ---------- Layout ---------- */
+.app-shell { min-height: 100vh; }
+
+.app-main {
+  margin-left: var(--sidebar-width);
+  min-height: 100vh;
+  transition: margin-left .25s ease;
+}
+
+/* ---------- Sidebar ---------- */
+.sidebar {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: var(--sidebar-width);
+  z-index: 1040;
+  display: flex;
+  flex-direction: column;
+  padding: .75rem;
+  color: rgba(255, 255, 255, .82);
+  background: linear-gradient(180deg, var(--brand-dark) 0%, var(--brand-darker) 100%);
+  box-shadow: 2px 0 12px rgba(8, 34, 54, .18);
+  overflow-y: auto;
+  transition: transform .25s ease;
+}
+
+.sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  padding: .65rem .65rem .95rem;
+  color: #fff;
+  border-bottom: 1px solid rgba(255, 255, 255, .1);
+  margin-bottom: .5rem;
+}
+.sidebar-brand:hover { color: #fff; }
+.sidebar-brand strong { font-size: 1rem; letter-spacing: .01em; }
+.sidebar-brand small { color: rgba(255, 255, 255, .55); font-size: .72rem; text-transform: uppercase; letter-spacing: .09em; }
+.sidebar-brand-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: .7rem;
+  background: rgba(255, 255, 255, .12);
+  font-size: 1.15rem;
+}
+
+.sidebar-nav { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; }
+.sidebar-nav .nav-link {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  padding: .52rem .7rem;
+  color: rgba(255, 255, 255, .74);
+  border-radius: .55rem;
+  font-weight: 500;
+  line-height: 1.2;
+}
+.sidebar-nav .nav-link i { font-size: 1rem; width: 1.15rem; text-align: center; }
+.sidebar-nav .nav-link:hover { background: rgba(255, 255, 255, .08); color: #fff; }
+.sidebar-nav .nav-link.active {
+  background: #fff;
+  color: var(--brand-dark);
+  font-weight: 600;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, .16);
+}
+
+.sidebar-heading {
+  margin: 1rem .35rem .25rem;
+  padding: .35rem;
+  font-size: .68rem;
+  font-weight: 700;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, .4);
+}
+
+.sidebar-footer {
+  margin-top: auto;
+  padding: .85rem .4rem .25rem;
+  border-top: 1px solid rgba(255, 255, 255, .1);
+}
+.avatar {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .16);
+  color: #fff;
+  font-weight: 700;
+}
+
+/* ---------- Topbar móvil ---------- */
+.topbar {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 1030;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  height: 56px;
+  padding: 0 .85rem;
+  background: var(--brand-dark);
+  box-shadow: 0 2px 8px rgba(8, 34, 54, .22);
+}
+.topbar-brand { color: #fff; font-weight: 600; font-size: 1rem; }
+.topbar-brand:hover { color: #fff; }
+
+.sidebar-backdrop { display: none; }
+
+/* ---------- Tarjetas KPI ---------- */
+.kpi-card {
+  border: 0;
+  border-radius: var(--radius);
+  background: #fff;
+  box-shadow: 0 2px 12px rgba(15, 47, 79, .07);
+  height: 100%;
+  overflow: hidden;
+}
+.kpi-card .card-body { display: flex; align-items: flex-start; gap: .8rem; padding: 1rem 1.1rem; }
+.kpi-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  border-radius: .75rem;
+  font-size: 1.2rem;
+}
+.kpi-label { color: var(--muted); font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.kpi-value { font-size: clamp(1.15rem, 1.3vw + .8rem, 1.55rem); font-weight: 700; line-height: 1.15; white-space: nowrap; }
+.kpi-sub { color: var(--muted); font-size: .78rem; }
+.kpi-ingresos .kpi-icon { background: #e5f4ee; color: #127a52; }
+.kpi-gastos .kpi-icon { background: #fdeaea; color: #b02a37; }
+.kpi-utilidad .kpi-icon { background: #e8effa; color: #1b5fae; }
+.kpi-cxc .kpi-icon { background: #fff4df; color: #9a6700; }
+.kpi-cxp .kpi-icon { background: #f0e9fb; color: #6a3bb5; }
+.kpi-vencido .kpi-icon { background: #fdeaea; color: #b02a37; }
+
+/* ---------- Tarjetas genéricas ---------- */
+.panel {
+  border: 0;
+  border-radius: var(--radius);
+  background: #fff;
+  box-shadow: 0 2px 12px rgba(15, 47, 79, .07);
+}
+.panel > .panel-header {
+  padding: .9rem 1.1rem;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+}
+.panel-title { margin: 0; font-size: .98rem; font-weight: 700; }
+.panel-body { padding: 1rem 1.1rem; }
+
+/* ---------- Tablas ---------- */
+.table-app {
+  margin-bottom: 0;
+  vertical-align: middle;
+}
+.table-app thead th {
+  background: #f8fafc;
+  color: #526170;
+  font-size: .74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .045em;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.table-app td, .table-app th { padding: .55rem .65rem; }
+.table-app tbody tr:hover { background: #f8fbfe; }
+.table-app .money, .money { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.table-app .acciones { white-space: nowrap; text-align: right; }
+.table-app .acciones > * { vertical-align: middle; }
+
+.table-total {
+  background: #f8fafc;
+  font-weight: 700;
+}
+
+/* ---------- Badges de estado ---------- */
+.badge { font-weight: 600; letter-spacing: .01em; }
+.badge-soft { border: 1px solid transparent; }
+
+/* ---------- Utilidades ---------- */
+.min-w-0 { min-width: 0; }
+.text-money-pos { color: #127a52; }
+.text-money-neg { color: #b02a37; }
+.section-title { font-size: .8rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.help-chip { font-size: .78rem; color: var(--muted); }
+
+/* ---------- Autocompletado de rutas ---------- */
+.autocomplete { position: relative; }
+.autocomplete-list {
+  position: absolute;
+  z-index: 1055;
+  top: calc(100% + .25rem);
+  left: 0;
+  right: 0;
+  max-height: 290px;
+  overflow-y: auto;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: .6rem;
+  box-shadow: 0 10px 28px rgba(15, 47, 79, .16);
+  display: none;
+}
+.autocomplete-list.show { display: block; }
+.autocomplete-item {
+  padding: .5rem .75rem;
+  cursor: pointer;
+  border-bottom: 1px solid #f1f4f8;
+  line-height: 1.25;
+}
+.autocomplete-item:last-child { border-bottom: 0; }
+.autocomplete-item:hover,
+.autocomplete-item.active { background: #eef5fc; }
+.autocomplete-item .ruta-name { font-weight: 600; }
+.autocomplete-item .ruta-meta { font-size: .76rem; color: var(--muted); }
+.autocomplete-empty { padding: .65rem .75rem; color: var(--muted); font-size: .85rem; }
+
+/* ---------- Resumen calculado (viaje) ---------- */
+.calc-resumen {
+  background: #f8fafc;
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+  padding: .85rem 1rem;
+}
+.calc-resumen .calc-row { display: flex; justify-content: space-between; gap: 1rem; padding: .2rem 0; }
+.calc-resumen .calc-row.total {
+  border-top: 1px dashed #cfd8e3;
+  margin-top: .35rem;
+  padding-top: .5rem;
+  font-weight: 700;
+  font-size: 1.02rem;
+}
+
+/* ---------- Login ---------- */
+.login-page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background:
+    radial-gradient(circle at 15% 20%, rgba(255, 255, 255, .12), transparent 42%),
+    linear-gradient(135deg, #0b2f4d 0%, #0f4c81 55%, #1a6aa6 100%);
+}
+.login-card {
+  width: 100%;
+  max-width: 430px;
+  border: 0;
+  border-radius: 1.1rem;
+  box-shadow: 0 24px 60px rgba(4, 20, 34, .38);
+}
+.login-logo {
+  display: grid;
+  place-items: center;
+  width: 62px;
+  height: 62px;
+  border-radius: 1rem;
+  background: linear-gradient(135deg, #0f4c81, #1a6aa6);
+  color: #fff;
+  font-size: 1.7rem;
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 991.98px) {
+  .sidebar { transform: translateX(-100%); }
+  body.sidebar-open .sidebar { transform: translateX(0); }
+  body.sidebar-open .sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 1035;
+    background: rgba(4, 20, 34, .5);
+  }
+  .app-main { margin-left: 0; padding-top: 56px; }
+}
+
+@media (max-width: 575.98px) {
+  .kpi-card .card-body { gap: .55rem; padding: .8rem; }
+  .kpi-icon { width: 34px; height: 34px; flex-basis: 34px; font-size: 1rem; }
+  .kpi-label { font-size: .7rem; }
+  .kpi-value { font-size: 1.05rem; }
+  .kpi-sub { font-size: .72rem; }
+  .table-app td, .table-app th { padding: .5rem; }
+  .panel-body { padding: .85rem; }
+}

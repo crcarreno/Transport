@@ -1,0 +1,112 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import badge_tipo_doc %}
+
+{% block title %}Pagos{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <div>
+    <h1 class="h3 mb-1">Pagos y abonos</h1>
+    <p class="text-secondary mb-0">Movimientos de cobro y pago registrados.</p>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    <a class="btn btn-outline-secondary" href="{{ url_for('cuentas.por_cobrar') }}">Por cobrar</a>
+    <a class="btn btn-outline-secondary" href="{{ url_for('cuentas.por_pagar') }}">Por pagar</a>
+  </div>
+</div>
+
+<div class="panel mb-3">
+  <div class="panel-body">
+    <form class="row g-2 align-items-end" method="get" action="{{ url_for('cuentas.pagos') }}">
+      <div class="col-sm-6 col-lg-3">
+        <label class="form-label" for="tipo">Tipo</label>
+        <select class="form-select" id="tipo" name="tipo">
+          <option value="">Todos</option>
+          {% for opcion in tipos %}
+          <option value="{{ opcion }}" {% if tipo == opcion %}selected{% endif %}>{{ 'Cobros' if opcion == 'cobro' else 'Pagos' }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-6 col-lg-3">
+        <label class="form-label" for="desde">Desde</label>
+        <input class="form-control" type="date" id="desde" name="desde" value="{{ desde|fecha_input if desde else '' }}">
+      </div>
+      <div class="col-6 col-lg-3">
+        <label class="form-label" for="hasta">Hasta</label>
+        <input class="form-control" type="date" id="hasta" name="hasta" value="{{ hasta|fecha_input if hasta else '' }}">
+      </div>
+      <div class="col-sm-6 col-lg-3 d-flex gap-2">
+        <button class="btn btn-outline-primary flex-fill" type="submit"><i class="bi bi-funnel me-1"></i> Filtrar</button>
+        <a class="btn btn-outline-secondary" href="{{ url_for('cuentas.pagos') }}">Limpiar</a>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="table-responsive">
+    <table class="table table-app">
+      <thead>
+        <tr>
+          <th>Fecha</th>
+          <th>Cuenta</th>
+          <th>Tipo</th>
+          <th>Empresa / Acreedor</th>
+          <th>Método</th>
+          <th>Referencia</th>
+          <th class="text-end">Monto</th>
+          <th>Estado</th>
+          <th class="acciones">Acciones</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for abono in items %}
+        <tr>
+          <td class="text-nowrap">{{ abono.fecha|fecha }}</td>
+          <td>
+            <a href="{{ url_for('cuentas.detalle', id=abono.documento_id, return_to=return_to) }}">#{{ abono.documento_id }}</a>
+            {% if abono.documento and abono.documento.concepto %}
+            <span class="text-secondary small d-block text-truncate" style="max-width:220px">{{ abono.documento.concepto }}</span>
+            {% endif %}
+          </td>
+          <td>{{ badge_tipo_doc(abono.documento.tipo if abono.documento else '') }}</td>
+          <td>
+            {% if abono.documento %}
+              {{ abono.documento.empresa.nombre if abono.documento.empresa else (abono.documento.acreedor_nombre or '—') }}
+            {% else %}—{% endif %}
+          </td>
+          <td class="text-capitalize">{{ abono.metodo }}</td>
+          <td>{{ abono.referencia or '—' }}</td>
+          <td class="text-end money">{{ abono.monto|money }}</td>
+          <td>
+            {% if abono.anulado %}
+            <span class="badge text-bg-danger">Anulado</span>
+            {% else %}
+            <span class="badge text-bg-success">Vigente</span>
+            {% endif %}
+          </td>
+          <td class="acciones">
+            {% if not abono.anulado %}
+            <a class="btn btn-sm btn-outline-danger"
+               href="{{ url_for('cuentas.anular_abono_form', id=abono.id, return_to=return_to) }}"
+               title="Anular abono">
+              <i class="bi bi-slash-circle"></i>
+            </a>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="9" class="text-center text-secondary py-4">Sin movimientos para los filtros seleccionados.</td></tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr class="table-total">
+          <td colspan="6">Total</td>
+          <td class="text-end money">{{ total_monto|money }}</td>
+          <td colspan="2"></td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+</div>
+{% endblock %}

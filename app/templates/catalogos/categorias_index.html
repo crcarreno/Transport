@@ -1,0 +1,82 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import badge_estado %}
+
+{% block title %}Categorías{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <div>
+    <h1 class="h3 mb-1">Categorías</h1>
+    <p class="text-secondary mb-0">Clasificación de carga (B9, P60, etc.).</p>
+  </div>
+  <a class="btn btn-primary" href="{{ url_for('catalogos.categoria_nuevo', return_to=return_to) }}">
+    <i class="bi bi-plus-lg me-1"></i> Nueva categoría
+  </a>
+</div>
+
+<div class="panel mb-3">
+  <div class="panel-body">
+    <form class="row g-2 align-items-end" method="get" action="{{ url_for('catalogos.categorias') }}">
+      <div class="col-sm-6 col-md-4">
+        <label class="form-label" for="empresa_id">Filtrar por empresa</label>
+        <select class="form-select" id="empresa_id" name="empresa_id">
+          <option value="">Todas las empresas</option>
+          {% for empresa in empresas %}
+          <option value="{{ empresa.id }}" {% if empresa_id == empresa.id %}selected{% endif %}>{{ empresa.nombre }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-sm-6 col-md-3">
+        <button class="btn btn-outline-primary w-100" type="submit">
+          <i class="bi bi-funnel me-1"></i> Filtrar
+        </button>
+      </div>
+      {% if empresa_id %}
+      <div class="col-sm-6 col-md-3">
+        <a class="btn btn-link w-100" href="{{ url_for('catalogos.categorias') }}">Limpiar filtro</a>
+      </div>
+      {% endif %}
+    </form>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="table-responsive">
+    <table class="table table-app">
+      <thead>
+        <tr>
+          <th>Empresa</th>
+          <th>Código</th>
+          <th>Descripción</th>
+          <th>Estado</th>
+          <th class="acciones">Acciones</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in items %}
+        <tr>
+          <td class="fw-semibold">{{ item.empresa.nombre if item.empresa else '—' }}</td>
+          <td class="fw-semibold">{{ item.codigo }}</td>
+          <td>{{ item.descripcion or '—' }}</td>
+          <td>{{ badge_estado('activo' if item.activo else 'inactivo') }}</td>
+          <td class="acciones">
+            <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('catalogos.categoria_editar', id=item.id, return_to=return_to) }}">
+              <i class="bi bi-pencil"></i>
+            </a>
+            <form class="d-inline" method="post" action="{{ url_for('catalogos.categoria_eliminar', id=item.id) }}">
+              <input type="hidden" name="return_to" value="{{ return_to or '' }}">
+              <button class="btn btn-sm btn-outline-danger" type="submit"
+                      onclick="return confirm('¿Eliminar la categoría {{ item.codigo }}?');">
+                <i class="bi bi-trash"></i>
+              </button>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="text-center text-secondary py-4">Sin categorías registradas.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

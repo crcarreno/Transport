@@ -1,0 +1,83 @@
+{% from '_macros.html' import numero %}
+{% if error %}
+<div class="alert alert-danger mb-0">{{ error }}</div>
+{% elif not previews %}
+<div class="text-secondary">No hay choferes activos para previsualizar.</div>
+{% else %}
+{% for item in previews %}
+<div class="border rounded-3 p-3 mb-3">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+    <h3 class="h6 mb-0">{{ item.chofer.nombre }}</h3>
+    {% if item.error %}
+    <span class="badge text-bg-danger">Error</span>
+    {% else %}
+    <span class="badge text-bg-primary">Neto: {{ item.calculo.neto|money }}</span>
+    {% endif %}
+  </div>
+
+  {% if item.error %}
+  <div class="alert alert-warning mb-0">{{ item.error }}</div>
+  {% else %}
+  {% set c = item.calculo %}
+  <div class="table-responsive mb-3">
+    <table class="table table-sm table-app mb-0">
+      <tbody>
+        <tr><th>Base {{ numero(item.chofer.pct_conductor, 2) }}% viajes</th><td class="text-end money">{{ c.base|money }}</td></tr>
+        <tr><th>Viáticos del período</th><td class="text-end money">{{ c.viaticos|money }}</td></tr>
+        <tr><th>(-) Viáticos pagados por adelantado</th><td class="text-end money">{{ c.viaticos|money }}</td></tr>
+        <tr><th>Estiva del chofer</th><td class="text-end money">{{ c.estivas|money }}</td></tr>
+        <tr><th>Otros ingresos</th><td class="text-end money">{{ c.otros_ingresos|money }}</td></tr>
+        <tr class="table-total"><th>Total devengado</th><td class="text-end money">{{ c.total_devengado|money }}</td></tr>
+        {% if c.adelantos and c.adelantos > 0 %}
+        <tr><th>Adelantos</th><td class="text-end money">{{ c.adelantos|money }}</td></tr>
+        {% endif %}
+        {% if c.prestamos and c.prestamos > 0 %}
+        <tr><th>Cuotas de préstamos</th><td class="text-end money">{{ c.prestamos|money }}</td></tr>
+        {% endif %}
+        {% if c.otros_descuentos and c.otros_descuentos > 0 %}
+        <tr><th>Otros descuentos</th><td class="text-end money">{{ c.otros_descuentos|money }}</td></tr>
+        {% endif %}
+        <tr class="table-total"><th>Neto a pagar</th><td class="text-end money">{{ c.neto|money }}</td></tr>
+        <tr><th>CxP sueldo</th><td class="text-end money">{{ c.cxp_sueldo|money }}</td></tr>
+        <tr><th>CxP estiva</th><td class="text-end money">{{ c.cxp_estiva|money }}</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h4 class="h6">Viajes del período</h4>
+  <div class="table-responsive">
+    <table class="table table-sm table-app mb-0">
+      <thead>
+        <tr>
+          <th>Fecha</th>
+          <th>Empresa</th>
+          <th>Ruta</th>
+          <th class="text-end">Tarifa</th>
+          <th class="text-end">%</th>
+          <th class="text-end">Pago chofer</th>
+          <th class="text-end">Viático</th>
+          <th class="text-end">Estiva</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for v in c.viajes_detalle %}
+        <tr>
+          <td class="text-nowrap">{{ v.fecha|fecha }}</td>
+          <td>{{ v.empresa or '—' }}</td>
+          <td>{{ v.ruta or '—' }}</td>
+          <td class="text-end money">{{ v.tarifa|money }}</td>
+          <td class="text-end">{{ numero(v.pct_chofer, 2) }}%</td>
+          <td class="text-end money">{{ v.valor_chofer|money }}</td>
+          <td class="text-end money">{{ v.viatico|money }}</td>
+          <td class="text-end money">{{ v.estiva_chofer|money }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8" class="text-center text-secondary py-3">Sin viajes en el período.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
+{% endfor %}
+{% endif %}

@@ -1,0 +1,123 @@
+{# ============================================================
+   Macros reutilizables de formularios y badges
+   ============================================================ #}
+
+{% macro numero(value, decimals=2, empty='—') %}
+{%- if value is none -%}
+{{ empty }}
+{%- else -%}
+{%- set texto = "{:,.{d}f}".format(value|float, d=decimals) -%}
+{{ texto.replace(',', '#').replace('.', ',').replace('#', '.') }}
+{%- endif -%}
+{% endmacro %}
+
+{% macro field(name, label, value=None, type='text', required=False, placeholder='', step=None, min_value=None, help='', col='col-md-6', inputmode=None) %}
+<div class="{{ col }}">
+  <label class="form-label" for="{{ name }}">
+    {{ label }}{% if required %} <span class="text-danger">*</span>{% endif %}
+  </label>
+  <input
+    type="{{ type }}"
+    class="form-control{% if type == 'number' %} text-end{% endif %}"
+    id="{{ name }}"
+    name="{{ name }}"
+    value="{% if value is not none %}{{ value }}{% endif %}"
+    {% if required %}required{% endif %}
+    {% if placeholder %}placeholder="{{ placeholder }}"{% endif %}
+    {% if step %}step="{{ step }}"{% endif %}
+    {% if min_value is not none %}min="{{ min_value }}"{% endif %}
+    {% if inputmode %}inputmode="{{ inputmode }}"{% endif %}>
+  {% if help %}<div class="form-text">{{ help }}</div>{% endif %}
+</div>
+{% endmacro %}
+
+{% macro date_field(name, label, value=None, required=False, col='col-md-6', help='') %}
+{{ field(name, label, value|fecha_input if value else '', type='date', required=required, col=col, help=help) }}
+{% endmacro %}
+
+{% macro textarea(name, label, value=None, rows=3, col='col-12', placeholder='', help='') %}
+<div class="{{ col }}">
+  <label class="form-label" for="{{ name }}">{{ label }}</label>
+  <textarea class="form-control" id="{{ name }}" name="{{ name }}" rows="{{ rows }}"
+    {% if placeholder %}placeholder="{{ placeholder }}"{% endif %}>{% if value is not none %}{{ value }}{% endif %}</textarea>
+  {% if help %}<div class="form-text">{{ help }}</div>{% endif %}
+</div>
+{% endmacro %}
+
+{% macro select_simple(name, label, options, selected=None, required=False, placeholder=None, col='col-md-6') %}
+<div class="{{ col }}">
+  <label class="form-label" for="{{ name }}">
+    {{ label }}{% if required %} <span class="text-danger">*</span>{% endif %}
+  </label>
+  <select class="form-select" id="{{ name }}" name="{{ name }}" {% if required %}required{% endif %}>
+    {% if placeholder %}<option value="">{{ placeholder }}</option>{% endif %}
+    {% for option in options %}
+      <option value="{{ option }}" {% if selected == option %}selected{% endif %}>
+        {{ option|replace('_', ' ')|capitalize }}
+      </option>
+    {% endfor %}
+  </select>
+</div>
+{% endmacro %}
+
+{% macro checkbox(name, label, checked=False, col='col-md-6') %}
+<div class="{{ col }}">
+  <div class="form-check form-switch mt-md-4 pt-md-2">
+    <input class="form-check-input" type="checkbox" role="switch" id="{{ name }}" name="{{ name }}" {% if checked %}checked{% endif %}>
+    <label class="form-check-label" for="{{ name }}">{{ label }}</label>
+  </div>
+</div>
+{% endmacro %}
+
+{% macro badge_estado(value) %}
+  {% set v = (value or '')|string %}
+  {% if v in ('cobrado', 'pagado', 'activo', 'success') %}
+    <span class="badge text-bg-success">{{ v|replace('_', ' ')|capitalize }}</span>
+  {% elif v == 'parcial' %}
+    <span class="badge text-bg-info">{{ v|capitalize }}</span>
+  {% elif v in ('pendiente', 'warning') %}
+    <span class="badge text-bg-warning">{{ v|capitalize }}</span>
+  {% elif v in ('vencido', 'danger') %}
+    <span class="badge text-bg-danger">{{ v|capitalize }}</span>
+  {% elif v == 'inactivo' %}
+    <span class="badge text-bg-secondary">Inactivo</span>
+  {% else %}
+    <span class="badge text-bg-secondary">{{ v|replace('_', ' ')|capitalize }}</span>
+  {% endif %}
+{% endmacro %}
+
+{% macro badge_tipo_doc(tipo) %}
+  {% if tipo == 'cobro' %}
+    <span class="badge text-bg-primary"><i class="bi bi-arrow-down-left-circle me-1"></i>Cobro</span>
+  {% elif tipo == 'pago' %}
+    <span class="badge text-bg-danger"><i class="bi bi-arrow-up-right-circle me-1"></i>Pago</span>
+  {% else %}
+    <span class="badge text-bg-secondary">{{ tipo|capitalize }}</span>
+  {% endif %}
+{% endmacro %}
+
+{% macro badge_vencido(documento, today) %}
+  {% if documento.estado != 'pagado' and documento.fecha_vencimiento and documento.fecha_vencimiento < today %}
+    <span class="badge text-bg-danger">Vencido</span>
+  {% endif %}
+{% endmacro %}
+
+{% macro page_header(title, subtitle='') %}
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-4">
+  <div>
+    <h1 class="h3 mb-1">{{ title }}</h1>
+    {% if subtitle %}<p class="text-secondary mb-0">{{ subtitle }}</p>{% endif %}
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    {{ caller() if caller is defined }}
+  </div>
+</div>
+{% endmacro %}
+
+{% macro empty_row(colspan, message='Sin registros para mostrar.') %}
+<tr>
+  <td colspan="{{ colspan }}" class="text-center text-secondary py-4">
+    <i class="bi bi-inbox fs-4 d-block mb-1"></i>{{ message }}
+  </td>
+</tr>
+{% endmacro %}

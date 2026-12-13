@@ -1,0 +1,354 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import badge_estado, numero %}
+
+{% block title %}Liquidación #{{ liquidacion.id }}{% endblock %}
+
+{% set meses = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+                'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'] %}
+
+{% block head %}
+<style>
+  @media print {
+    @page { margin: 12mm; }
+    body { background: #fff !important; }
+    .sidebar,
+    .topbar,
+    .sidebar-backdrop,
+    .flash-stack,
+    .no-print { display: none !important; }
+    .app-main { margin-left: 0 !important; padding-top: 0 !important; }
+    .container-fluid { padding: 0 !important; }
+    .panel { box-shadow: none !important; border: 1px solid #c9d3de !important; }
+    .panel, .table, .firma-bloque { break-inside: avoid; }
+    .table-app tbody tr:hover { background: transparent !important; }
+    a[href]::after { content: ""; }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+{% set ingresos = detalles|selectattr('tipo', 'equalto', 'ingreso')|list %}
+{% set descuentos = detalles|selectattr('tipo', 'equalto', 'descuento')|list %}
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <div>
+    <h1 class="h3 mb-1">Liquidación de sueldo</h1>
+    <p class="text-secondary mb-0">
+      {{ liquidacion.chofer.nombre if liquidacion.chofer else 'Chofer' }} ·
+      {{ meses[liquidacion.mes - 1] }}/{{ liquidacion.anio }} · Q{{ liquidacion.quincena }}
+    </p>
+  </div>
+  <div class="d-flex flex-wrap gap-2 no-print">
+    <a class="btn btn-outline-secondary" href="{{ return_to or url_for('sueldos.index') }}">
+      <i class="bi bi-arrow-left me-1"></i> Volver
+    </a>
+    <a class="btn btn-outline-primary" href="{{ url_for('sueldos.pdf', id=liquidacion.id) }}">
+      <i class="bi bi-file-earmark-pdf me-1"></i> Descargar PDF
+    </a>
+    {% if not liquidacion.anulada %}
+    <a class="btn btn-outline-danger" href="{{ url_for('sueldos.anular', id=liquidacion.id, return_to=return_to) }}">
+      <i class="bi bi-slash-circle me-1"></i> Anular
+    </a>
+    {% endif %}
+    <button class="btn btn-primary" type="button" onclick="window.print()">
+      <i class="bi bi-printer me-1"></i> Imprimir
+    </button>
+  </div>
+</div>
+
+{% if liquidacion.anulada %}
+<div class="alert alert-danger">
+  <strong>Liquidación anulada</strong> el {{ liquidacion.anulada_at|fecha }}.
+  Motivo: {{ liquidacion.anulada_motivo or '—' }}
+</div>
+{% endif %}
+
+<div class="panel mb-3">
+  <div class="panel-body">
+    <div class="row g-3 small">
+      <div class="col-sm-6 col-lg-3">
+        <div class="text-secondary">Chofer</div>
+        <div class="fw-semibold">{{ liquidacion.chofer.nombre if liquidacion.chofer else '—' }}</div>
+      </div>
+      <div class="col-sm-6 col-lg-2">
+        <div class="text-secondary">Período</div>
+        <div class="fw-semibold">{{ meses[liquidacion.mes - 1] }}/{{ liquidacion.anio }}</div>
+      </div>
+      <div class="col-sm-6 col-lg-2">
+        <div class="text-secondary">Quincena</div>
+        <div class="fw-semibold">Q{{ liquidacion.quincena }}</div>
+      </div>
+      <div class="col-sm-6 col-lg-2">
+        <div class="text-secondary">Fechas</div>
+        <div class="fw-semibold">{{ liquidacion.fecha_inicio|fecha }} al {{ liquidacion.fecha_fin|fecha }}</div>
+      </div>
+      <div class="col-sm-6 col-lg-2">
+        <div class="text-secondary">Fecha de pago</div>
+        <div class="fw-semibold">{{ liquidacion.fecha_pago|fecha }}</div>
+      </div>
+      <div class="col-sm-6 col-lg-1">
+        <div class="text-secondary">Estado</div>
+        <div>{{ badge_estado(liquidacion.estado) }}</div>
+      </div>
+    </div>
+    {% if liquidacion.notas %}
+    <div class="mt-3 small">
+      <span class="text-secondary">Notas:</span> {{ liquidacion.notas }}
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="panel mb-3">
+  <div class="panel-header">
+    <h2 class="panel-title"><i class="bi bi-calculator me-1"></i> Cálculo del sueldo</h2>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-app mb-0">
+      <tbody>
+        <tr><th>Base de viajes</th><td class="text-end money">{{ liquidacion.base|money }}</td></tr>
+        <tr><th>Viáticos del período</th><td class="text-end money">{{ liquidacion.viaticos|money }}</td></tr>
+        <tr><th>(-) Viáticos pagados por adelantado</th><td class="text-end money">{{ liquidacion.viaticos|money }}</td></tr>
+        <tr><th>Estiva del chofer</th><td class="text-end money">{{ liquidacion.estivas|money }}</td></tr>
+        <tr><th>Otros ingresos</th><td class="text-end money">{{ liquidacion.otros_ingresos|money }}</td></tr>
+        <tr class="table-total"><th>Total devengado</th><td class="text-end money">{{ liquidacion.total_devengado|money }}</td></tr>
+        {% if liquidacion.adelantos and liquidacion.adelantos > 0 %}
+        <tr><th>Adelantos</th><td class="text-end money">{{ liquidacion.adelantos|money }}</td></tr>
+        {% endif %}
+        {% if liquidacion.prestamos and liquidacion.prestamos > 0 %}
+        <tr><th>Cuotas de préstamos</th><td class="text-end money">{{ liquidacion.prestamos|money }}</td></tr>
+        {% endif %}
+        {% if liquidacion.otros_descuentos and liquidacion.otros_descuentos > 0 %}
+        <tr><th>Otros descuentos</th><td class="text-end money">{{ liquidacion.otros_descuentos|money }}</td></tr>
+        {% endif %}
+        <tr class="table-total"><th>Total deducciones</th><td class="text-end money">{{ liquidacion.total_deducciones|money }}</td></tr>
+        <tr class="table-total"><th>Neto a pagar</th><td class="text-end money">{{ liquidacion.neto|money }}</td></tr>
+        <tr><th>CxP sueldo</th><td class="text-end money">{{ liquidacion.documento.monto_total|money if liquidacion.documento else '$0,00' }}</td></tr>
+        <tr><th>CxP estiva</th><td class="text-end money">{{ liquidacion.documento_estiva.monto_total|money if liquidacion.documento_estiva else '$0,00' }}</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="panel mb-3">
+  <div class="panel-header">
+    <h2 class="panel-title"><i class="bi bi-truck me-1"></i> Viajes del período</h2>
+    <span class="badge text-bg-light border">{{ viajes|length }}</span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-app mb-0">
+      <thead>
+        <tr>
+          <th>Fecha</th>
+          <th>Empresa</th>
+          <th>Ruta / destino</th>
+          <th class="text-end">Tarifa</th>
+          <th class="text-end">%</th>
+          <th class="text-end">Pago chofer</th>
+          <th class="text-end">Viático</th>
+          <th class="text-end">Estiva</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for v in viajes %}
+        <tr>
+          <td class="text-nowrap">{{ v.fecha|fecha }}</td>
+          <td>{{ v.empresa or '—' }}</td>
+          <td>{{ v.ruta or '—' }}</td>
+          <td class="text-end money">{{ v.tarifa|money }}</td>
+          <td class="text-end">{{ numero(v.pct_chofer, 2) }}%</td>
+          <td class="text-end money">{{ v.valor_chofer|money }}</td>
+          <td class="text-end money">{{ v.viatico|money }}</td>
+          <td class="text-end money">{{ v.estiva_chofer|money }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8" class="text-center text-secondary py-4">Sin viajes en el período.</td></tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr class="table-total">
+          <td colspan="5">Totales</td>
+          <td class="text-end money">{{ liquidacion.base|money }}</td>
+          <td class="text-end money">{{ liquidacion.viaticos|money }}</td>
+          <td class="text-end money">{{ liquidacion.estivas|money }}</td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-6">
+    <div class="panel h-100">
+      <div class="panel-header">
+        <h2 class="panel-title"><i class="bi bi-arrow-down-circle me-1 text-success"></i> Ingresos</h2>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-app">
+          <thead>
+            <tr>
+              <th>Tipo</th>
+              <th>Origen</th>
+              <th>Concepto</th>
+              <th class="text-end">Monto</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for detalle in ingresos %}
+            <tr>
+              <td class="text-capitalize">{{ detalle.tipo }}</td>
+              <td class="text-capitalize">{{ detalle.origen|replace('_', ' ') }}</td>
+              <td>
+                {{ detalle.concepto }}
+                {% if detalle.referencia %}
+                <div class="small text-secondary">{{ detalle.referencia }}</div>
+                {% endif %}
+              </td>
+              <td class="text-end money">{{ detalle.monto|money }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4" class="text-center text-secondary py-4">Sin ingresos registrados.</td></tr>
+            {% endfor %}
+          </tbody>
+          <tfoot>
+            <tr class="table-total">
+              <td colspan="3">Total devengado</td>
+              <td class="text-end money">{{ liquidacion.total_devengado|money }}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="panel h-100">
+      <div class="panel-header">
+        <h2 class="panel-title"><i class="bi bi-arrow-up-circle me-1 text-danger"></i> Descuentos</h2>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-app">
+          <thead>
+            <tr>
+              <th>Tipo</th>
+              <th>Origen</th>
+              <th>Concepto</th>
+              <th class="text-end">Monto</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for detalle in descuentos %}
+            <tr>
+              <td class="text-capitalize">{{ detalle.tipo }}</td>
+              <td class="text-capitalize">{{ detalle.origen|replace('_', ' ') }}</td>
+              <td>
+                {{ detalle.concepto }}
+                {% if detalle.referencia %}
+                <div class="small text-secondary">{{ detalle.referencia }}</div>
+                {% endif %}
+              </td>
+              <td class="text-end money">{{ detalle.monto|money }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4" class="text-center text-secondary py-4">Sin descuentos registrados.</td></tr>
+            {% endfor %}
+          </tbody>
+          <tfoot>
+            <tr class="table-total">
+              <td colspan="3">Total deducciones</td>
+              <td class="text-end money">{{ liquidacion.total_deducciones|money }}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mt-1">
+  <div class="col-lg-7">
+    <div class="panel h-100">
+      <div class="panel-header">
+        <h2 class="panel-title">Resumen</h2>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-app">
+          <tbody>
+            <tr>
+              <th>Total devengado</th>
+              <td class="text-end money">{{ liquidacion.total_devengado|money }}</td>
+            </tr>
+            <tr>
+              <th>Total deducciones</th>
+              <td class="text-end money">{{ liquidacion.total_deducciones|money }}</td>
+            </tr>
+            <tr class="table-total">
+              <th>Neto</th>
+              <td class="text-end money">{{ liquidacion.neto|money }}</td>
+            </tr>
+            <tr>
+              <th>Pagado del mes (otras liquidaciones)</th>
+              <td class="text-end money">{{ pagado_mes|money }}</td>
+            </tr>
+            <tr>
+              <th>Pago actual</th>
+              <td class="text-end money fw-semibold">{{ liquidacion.neto|money }}</td>
+            </tr>
+            <tr>
+              <th>Estado</th>
+              <td class="text-end">{{ badge_estado(liquidacion.estado) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="panel h-100">
+      <div class="panel-header">
+        <h2 class="panel-title"><i class="bi bi-link-45deg me-1"></i> Cuentas por pagar</h2>
+      </div>
+      <div class="panel-body small">
+        {% if liquidacion.documento or liquidacion.documento_estiva %}
+        <dl class="row mb-0">
+          {% if liquidacion.documento %}
+          <dt class="col-6 text-secondary">Sueldo</dt>
+          <dd class="col-6 text-end">
+            <a href="{{ url_for('cuentas.detalle', id=liquidacion.documento.id, return_to=return_to) }}">
+              CxP #{{ liquidacion.documento.id }}
+            </a>
+          </dd>
+          {% endif %}
+          {% if liquidacion.documento_estiva %}
+          <dt class="col-6 text-secondary">Estiva</dt>
+          <dd class="col-6 text-end">
+            <a href="{{ url_for('cuentas.detalle', id=liquidacion.documento_estiva.id, return_to=return_to) }}">
+              CxP #{{ liquidacion.documento_estiva.id }}
+            </a>
+          </dd>
+          {% endif %}
+        </dl>
+        {% else %}
+        <p class="text-secondary mb-0">Sin cuentas por pagar asociadas.</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-4 mt-4 pt-3 firma-bloque">
+  <div class="col-sm-6">
+    <div class="border-top pt-2 text-center">
+      <div class="fw-semibold">Firma del chofer</div>
+      <div class="small text-secondary">{{ liquidacion.chofer.nombre if liquidacion.chofer else '' }}</div>
+    </div>
+  </div>
+  <div class="col-sm-6">
+    <div class="border-top pt-2 text-center">
+      <div class="fw-semibold">Firma de la empresa</div>
+      <div class="small text-secondary">Recibí conforme</div>
+    </div>
+  </div>
+</div>
+{% endblock %}

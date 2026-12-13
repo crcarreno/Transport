@@ -1,0 +1,137 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import badge_estado, numero %}
+
+{% block title %}Viajes{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <div>
+    <h1 class="h3 mb-1">Viajes</h1>
+    <p class="text-secondary mb-0">Servicios de transporte registrados.</p>
+  </div>
+  <a class="btn btn-primary" href="{{ url_for('viajes.nuevo', return_to=return_to) }}">
+    <i class="bi bi-plus-lg me-1"></i> Nuevo viaje
+  </a>
+</div>
+
+<div class="panel mb-3">
+  <div class="panel-body">
+    <form class="row g-2 align-items-end" method="get" action="{{ url_for('viajes.index') }}">
+      <div class="col-sm-6 col-lg-3">
+        <label class="form-label" for="empresa_id">Empresa</label>
+        <select class="form-select" id="empresa_id" name="empresa_id">
+          <option value="">Todas</option>
+          {% for empresa in empresas %}
+          <option value="{{ empresa.id }}" {% if empresa_id == empresa.id %}selected{% endif %}>{{ empresa.nombre }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-6 col-lg-2">
+        <label class="form-label" for="desde">Desde</label>
+        <input class="form-control" type="date" id="desde" name="desde" value="{{ desde|fecha_input if desde else '' }}">
+      </div>
+      <div class="col-6 col-lg-2">
+        <label class="form-label" for="hasta">Hasta</label>
+        <input class="form-control" type="date" id="hasta" name="hasta" value="{{ hasta|fecha_input if hasta else '' }}">
+      </div>
+      <div class="col-sm-6 col-lg-2">
+        <label class="form-label" for="estado_cobro">Estado cobro</label>
+        <select class="form-select" id="estado_cobro" name="estado_cobro">
+          <option value="">Todos</option>
+          {% for estado in estados_cobro %}
+          <option value="{{ estado }}" {% if estado_cobro == estado %}selected{% endif %}>{{ estado|capitalize }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-sm-6 col-lg-3 d-flex gap-2">
+        <button class="btn btn-outline-primary flex-fill" type="submit"><i class="bi bi-funnel me-1"></i> Filtrar</button>
+        <a class="btn btn-outline-secondary" href="{{ url_for('viajes.index') }}">Limpiar</a>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="table-responsive">
+    <table class="table table-app">
+      <thead>
+        <tr>
+          <th>Fecha</th>
+          <th>Empresa</th>
+          <th>Ruta</th>
+          <th>Cat.</th>
+          <th>Chofer</th>
+          <th>Guía</th>
+          <th class="text-end">Tarifa</th>
+          <th class="text-end">Estiva recup.</th>
+          <th class="text-end">Costos</th>
+          <th class="text-end">Utilidad</th>
+          <th>Estado</th>
+          <th>CxC</th>
+          <th>Vence</th>
+          <th class="acciones">Acciones</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in items %}
+        {% set cxc = cxc_info.get(item.id) %}
+        <tr>
+          <td class="text-nowrap">{{ item.fecha|fecha }}</td>
+          <td>{{ item.empresa.nombre if item.empresa else '—' }}</td>
+          <td>{{ item.ruta.nombre if item.ruta else (item.destino_texto or '—') }}</td>
+          <td>{{ item.categoria.codigo if item.categoria else '—' }}</td>
+          <td>{{ item.chofer.nombre if item.chofer else '—' }}</td>
+          <td>{{ item.num_guia or '—' }}</td>
+          <td class="text-end money">{{ item.tarifa|money }}</td>
+          <td class="text-end money">{{ item.estiva_total|money }}</td>
+          <td class="text-end money">{{ item.total_costos|money }}</td>
+          <td class="text-end money {{ 'text-money-neg' if item.utilidad < 0 else 'text-money-pos' }}">{{ item.utilidad|money }}</td>
+          <td>{{ badge_estado(item.estado_cobro) }}</td>
+          <td class="text-nowrap">
+            {% if cxc and cxc.vigente %}
+              <span class="badge text-bg-success">Vigente</span>
+              <a class="small" href="{{ url_for('cuentas.detalle', id=cxc.vigente.id, return_to=return_to) }}">#{{ cxc.vigente.id }}</a>
+            {% else %}
+              <span class="badge text-bg-secondary">{{ 'Anulada' if cxc and cxc.anuladas else 'Sin CxC' }}</span>
+              <form class="d-inline" method="post" action="{{ url_for('viajes.generar_cuenta', id=item.id) }}">
+                <input type="hidden" name="return_to" value="{{ return_to or '' }}">
+                <button class="btn btn-sm btn-outline-primary" type="submit" title="Generar cuenta por cobrar">
+                  <i class="bi bi-plus-circle"></i>
+                </button>
+              </form>
+            {% endif %}
+          </td>
+          <td class="text-nowrap">{{ item.fecha_vencimiento|fecha }}</td>
+          <td class="acciones">
+            <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('viajes.editar', id=item.id, return_to=return_to) }}">
+              <i class="bi bi-pencil"></i>
+            </a>
+            <form class="d-inline" method="post" action="{{ url_for('viajes.eliminar', id=item.id) }}">
+              <input type="hidden" name="return_to" value="{{ return_to or '' }}">
+              <button class="btn btn-sm btn-outline-danger" type="submit"
+                      onclick="return confirm('¿Eliminar el viaje #{{ item.id }}?');">
+                <i class="bi bi-trash"></i>
+              </button>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="14" class="text-center text-secondary py-4">Sin viajes para los filtros seleccionados.</td></tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr class="table-total">
+          <td colspan="6">Totales</td>
+          <td class="text-end money">{{ total_tarifa|money }}</td>
+          <td class="text-end money">{{ total_estiva|money }}</td>
+          <td></td>
+          <td class="text-end money">{{ total_utilidad|money }}</td>
+          <td></td>
+          <td></td>
+          <td colspan="2"></td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+</div>
+{% endblock %}

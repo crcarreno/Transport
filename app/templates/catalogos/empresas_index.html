@@ -1,0 +1,63 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import badge_estado %}
+
+{% block title %}Empresas{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <div>
+    <h1 class="h3 mb-1">Empresas</h1>
+    <p class="text-secondary mb-0">Clientes, proveedores y cuentas relacionadas.</p>
+  </div>
+  <a class="btn btn-primary" href="{{ url_for('catalogos.empresa_nuevo') }}">
+    <i class="bi bi-plus-lg me-1"></i> Nueva empresa
+  </a>
+</div>
+
+<div class="panel">
+  <div class="table-responsive">
+    <table class="table table-app">
+      <thead>
+        <tr>
+          <th>Nombre</th>
+          <th>Tipo</th>
+          <th>RUC</th>
+          <th>Contacto</th>
+          <th>Teléfono</th>
+          <th>Ciclo de pago</th>
+          <th class="text-end">Días crédito</th>
+          <th>Estado</th>
+          <th class="acciones">Acciones</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in items %}
+        <tr>
+          <td class="fw-semibold">{{ item.nombre }}</td>
+          <td class="text-capitalize">{{ item.tipo }}</td>
+          <td>{{ item.ruc or '—' }}</td>
+          <td>{{ item.contacto or '—' }}</td>
+          <td>{{ item.telefono or '—' }}</td>
+          <td class="text-capitalize">{{ item.ciclo_pago|replace('_', ' ') }}</td>
+          <td class="text-end">{{ item.dias_credito }}</td>
+          <td>{{ badge_estado('activo' if item.activo else 'inactivo') }}</td>
+          <td class="acciones">
+            <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('catalogos.empresa_editar', id=item.id) }}">
+              <i class="bi bi-pencil"></i>
+            </a>
+            <form class="d-inline" method="post" action="{{ url_for('catalogos.empresa_eliminar', id=item.id) }}">
+              <button class="btn btn-sm btn-outline-danger" type="submit"
+                      onclick="return confirm('¿Eliminar la empresa {{ item.nombre }}?');">
+                <i class="bi bi-trash"></i>
+              </button>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="9" class="text-center text-secondary py-4">Sin empresas registradas.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

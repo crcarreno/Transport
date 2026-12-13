@@ -1,0 +1,46 @@
+{% extends 'base.html' %}
+
+{% block title %}Editar vencimiento - Cuenta #{{ documento.id }}{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <div>
+    <h1 class="h3 mb-1">Editar vencimiento</h1>
+    <p class="text-secondary mb-0">
+      Cuenta #{{ documento.id }} · {{ documento.concepto or 'Sin concepto' }}
+    </p>
+  </div>
+  <a class="btn btn-outline-secondary" href="{{ return_to or url_for('cuentas.detalle', id=documento.id) }}">
+    <i class="bi bi-arrow-left me-1"></i> Volver
+  </a>
+</div>
+
+<div class="panel">
+  <div class="panel-body">
+    <form method="post">
+      <input type="hidden" name="return_to" value="{{ return_to or '' }}">
+      <div class="row g-3">
+        <div class="col-md-4">
+          <label class="form-label" for="fecha_vencimiento">Fecha de vencimiento</label>
+          <input class="form-control" type="date" id="fecha_vencimiento" name="fecha_vencimiento"
+                 value="{{ documento.fecha_vencimiento|fecha_input if documento.fecha_vencimiento else '' }}">
+          <div class="form-text">
+            Si la fijas manualmente, editar el viaje/gasto no la sobrescribirá.
+            Si la dejas vacía, se recalculará con las condiciones de la empresa.
+          </div>
+        </div>
+        <div class="col-12">
+          <label class="form-label" for="notas">Notas</label>
+          <textarea class="form-control" id="notas" name="notas" rows="3">{{ documento.notas or '' }}</textarea>
+        </div>
+      </div>
+      <div class="mt-4 d-flex gap-2">
+        <button class="btn btn-primary" type="submit">
+          <i class="bi bi-check2 me-1"></i> Guardar
+        </button>
+        <a class="btn btn-outline-secondary" href="{{ return_to or url_for('cuentas.detalle', id=documento.id) }}">Cancelar</a>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

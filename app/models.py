@@ -1,0 +1,886 @@
+from datetime import datetime
+from decimal import Decimal
+
+from flask_login import UserMixin
+from werkzeug.security import check_password_hash, generate_password_hash
+
+from app.extensions import db
+
+
+def _num(value):
+    return float(value) if value is not None else None
+
+
+def _date(value):
+    return value.isoformat() if value else None
+
+
+class Usuario(UserMixin, db.Model):
+    __tablename__ = "usuarios"
+
+    id = db.Column(db.Integer, primary_key=True)
+    username = db.Column(db.String(80), unique=True, nullable=False)
+    password_hash = db.Column(db.String(255), nullable=False)
+    nombre = db.Column(db.String(120), nullable=False)
+    activo = db.Column(db.Boolean, default=True, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    def set_password(self, password):
+        self.password_hash = generate_password_hash(password)
+
+    def check_password(self, password):
+        return check_password_hash(self.password_hash, password)
+
+    @property
+    def is_active(self):
+        return bool(self.activo)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "username": self.username,
+            "nombre": self.nombre,
+            "activo": self.activo,
+        }
+
+
+class Empresa(db.Model):
+    __tablename__ = "empresas"
+
+    id = db.Column(db.Integer, primary_key=True)
+    nombre = db.Column(db.String(160), unique=True, nullable=False)
+    tipo = db.Column(
+        db.Enum("cliente", "proveedor", "ambos", name="empresa_tipo"),
+        default="cliente",
+        nullable=False,
+    )
+    ruc = db.Column(db.String(20))
+    contacto = db.Column(db.String(120))
+    telefono = db.Column(db.String(30))
+    email = db.Column(db.String(120))
+    direccion = db.Column(db.String(200))
+    notas = db.Column(db.Text)
+    retencion_pct = db.Column(db.Numeric(5, 2), default=Decimal("1.00"))
+    comision_pct = db.Column(db.Numeric(5, 2), default=Decimal("0"))
+    ciclo_pago = db.Column(
+        db.Enum("por_viaje", "semanal", "quincenal", "mensual", name="empresa_ciclo"),
+        default="mensual",
+        nullable=False,
+    )
+    dias_credito = db.Column(db.Integer, default=0, nullable=False)
+    dias_de_pago = db.Column(db.String(40), default="", nullable=False)
+    dia_corte = db.Column(db.Integer)
+    activo = db.Column(db.Boolean, default=True, nullable=False)
+
+    tarifas = db.relationship("Tarifa", back_populates="empresa")
+    viajes = db.relationship("Viaje", back_populates="empresa")
+    documentos = db.relationship("Documento", back_populates="empresa")
+    costos_fijos = db.relationship("CostoFijo", back_populates="empresa")
+    categorias = db.relationship("Categoria", back_populates="empresa")
+    rutas = db.relationship("Ruta", back_populates="empresa")
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "nombre": self.nombre,
+            "tipo": self.tipo,
+            "ruc": self.ruc,
+            "contacto": self.contacto,
+            "telefono": self.telefono,
+            "email": self.email,
+            "ciclo_pago": self.ciclo_pago,
+            "dias_credito": self.dias_credito,
+            "dias_de_pago": self.dias_de_pago,
+            "activo": self.activo,
+        }
+
+
+class Chofer(db.Model):
+    __tablename__ = "choferes"
+
+    id = db.Column(db.Integer, primary_key=True)
+    nombre = db.Column(db.String(120), nullable=False)
+    cedula = db.Column(db.String(20), unique=True)
+    licencia = db.Column(db.String(40))
+    telefono = db.Column(db.String(30))
+    email = db.Column(db.String(120))
+    pct_conductor = db.Column(db.Numeric(5, 2), default=Decimal("21.00"))
+    activo = db.Column(db.Boolean, default=True, nullable=False)
+    notas = db.Column(db.Text)
+
+    viajes = db.relationship("Viaje", back_populates="chofer")
+    liquidaciones_sueldo = db.relationship(
+        "LiquidacionSueldo", back_populates="chofer"
+    )
+    prestamos = db.relationship("PrestamoChofer", back_populates="chofer")
+    adelantos = db.relationship("AdelantoSueldo", back_populates="chofer")
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "nombre": self.nombre,
+            "cedula": self.cedula,
+            "licencia": self.licencia,
+            "telefono": self.telefono,
+            "pct_conductor": _num(self.pct_conductor),
+            "activo": self.activo,
+        }
+
+
+class Camion(db.Model):
+    __tablename__ = "camiones"
+
+    id = db.Column(db.Integer, primary_key=True)
+    placa = db.Column(db.String(20), unique=True, nullable=False)
+    marca = db.Column(db.String(60))
+    modelo = db.Column(db.String(80))
+    anio = db.Column(db.Integer)
+    capacidad = db.Column(db.String(60))
+    cuota_mensual = db.Column(db.Numeric(12, 2), default=Decimal("0"))
+    rendimiento_km_gal = db.Column(db.Numeric(6, 2), default=Decimal("10"))
+    activo = db.Column(db.Boolean, default=True, nullable=False)
+    notas = db.Column(db.Text)
+
+    viajes = db.relationship("Viaje", back_populates="camion")
+    gastos = db.relationship("Gasto", back_populates="vehiculo")
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "placa": self.placa,
+            "marca": self.marca,
+            "modelo": self.modelo,
+            "anio": self.anio,
+            "capacidad": self.capacidad,
+            "cuota_mensual": _num(self.cuota_mensual),
+            "rendimiento_km_gal": _num(self.rendimiento_km_gal),
+            "activo": self.activo,
+        }
+
+
+class Categoria(db.Model):
+    __tablename__ = "categorias"
+    __table_args__ = (
+        db.UniqueConstraint(
+            "empresa_id", "codigo", name="uq_categoria_empresa_codigo"
+        ),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    empresa_id = db.Column(db.Integer, db.ForeignKey("empresas.id"), nullable=False)
+    codigo = db.Column(db.String(20), nullable=False)
+    descripcion = db.Column(db.String(120))
+    activo = db.Column(db.Boolean, default=True, nullable=False)
+
+    empresa = db.relationship("Empresa", back_populates="categorias")
+    tarifas = db.relationship("Tarifa", back_populates="categoria")
+    viajes = db.relationship("Viaje", back_populates="categoria")
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "empresa_id": self.empresa_id,
+            "codigo": self.codigo,
+            "descripcion": self.descripcion,
+            "activo": self.activo,
+        }
+
+
+class Ruta(db.Model):
+    __tablename__ = "rutas"
+    __table_args__ = (
+        db.UniqueConstraint("empresa_id", "nombre", name="uq_ruta_empresa_nombre"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    empresa_id = db.Column(db.Integer, db.ForeignKey("empresas.id"), nullable=False)
+    nombre = db.Column(db.String(120), nullable=False)
+    codigo = db.Column(db.String(20))
+    uen = db.Column(db.String(40))
+    tipo_ruta = db.Column(
+        db.Enum("Interna", "Externa", name="ruta_tipo"), default="Interna"
+    )
+    descripcion = db.Column(db.Text)
+    activo = db.Column(db.Boolean, default=True, nullable=False)
+
+    empresa = db.relationship("Empresa", back_populates="rutas")
+    tarifas = db.relationship("Tarifa", back_populates="ruta")
+    viajes = db.relationship("Viaje", back_populates="ruta")
+
+    def to_dict(self, valor=None):
+        data = {
+            "id": self.id,
+            "empresa_id": self.empresa_id,
+            "nombre": self.nombre,
+            "codigo": self.codigo,
+            "tipo_ruta": self.tipo_ruta,
+            "descripcion": self.descripcion,
+        }
+        if valor is not None:
+            data["valor"] = _num(valor)
+        return data
+
+
+class Tarifa(db.Model):
+    __tablename__ = "tarifas"
+    __table_args__ = (
+        db.UniqueConstraint(
+            "empresa_id", "ruta_id", "categoria_id", name="uq_tarifa_empresa_ruta_categoria"
+        ),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    empresa_id = db.Column(db.Integer, db.ForeignKey("empresas.id"), nullable=False)
+    ruta_id = db.Column(db.Integer, db.ForeignKey("rutas.id"), nullable=False)
+    categoria_id = db.Column(db.Integer, db.ForeignKey("categorias.id"), nullable=False)
+    valor = db.Column(db.Numeric(12, 2), default=Decimal("0"), nullable=False)
+
+    empresa = db.relationship("Empresa", back_populates="tarifas")
+    ruta = db.relationship("Ruta", back_populates="tarifas")
+    categoria = db.relationship("Categoria", back_populates="tarifas")
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "empresa_id": self.empresa_id,
+            "ruta_id": self.ruta_id,
+            "categoria_id": self.categoria_id,
+            "valor": _num(self.valor),
+        }
+
+
+class Viaje(db.Model):
+    __tablename__ = "viajes"
+
+    id = db.Column(db.Integer, primary_key=True)
+    fecha = db.Column(db.Date, nullable=False)
+    empresa_id = db.Column(db.Integer, db.ForeignKey("empresas.id"))
+    chofer_id = db.Column(db.Integer, db.ForeignKey("choferes.id"))
+    camion_id = db.Column(db.Integer, db.ForeignKey("camiones.id"))
+    ruta_id = db.Column(db.Integer, db.ForeignKey("rutas.id"))
+    categoria_id = db.Column(db.Integer, db.ForeignKey("categorias.id"))
+    num_guia = db.Column(db.String(40))
+    base_origen = db.Column(db.String(120))
+    destino_texto = db.Column(db.String(120))
+    tarifa = db.Column(db.Numeric(12, 2), default=Decimal("0"))
+    peaje = db.Column(db.Numeric(12, 2), default=Decimal("0"))
+    viatico = db.Column(db.Numeric(12, 2), default=Decimal("0"))
+    combustible = db.Column(db.Numeric(12, 2), default=Decimal("0"))
+    otros_gastos = db.Column(db.Numeric(12, 2), default=Decimal("0"))
+    estiva_chofer = db.Column(db.Numeric(12, 2), default=Decimal("0"))
+    estiba_ayudante = db.Column(db.Numeric(12, 2), default=Decimal("0"))
+    pct_chofer = db.Column(db.Numeric(5, 2))
+    pct_cia = db.Column(db.Numeric(5, 2), default=Decimal("0"))
+    valor_chofer = db.Column(db.Numeric(12, 2), default=Decimal("0"))
+    estado_cobro = db.Column(
+        db.Enum("pendiente", "parcial", "cobrado", name="viaje_estado_cobro"),
+        default="pendiente",
+        nullable=False,
+    )
+    fecha_vencimiento = db.Column(db.Date)
+    fecha_cobro = db.Column(db.Date)
+    notas = db.Column(db.Text)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    empresa = db.relationship("Empresa", back_populates="viajes")
+    chofer = db.relationship("Chofer", back_populates="viajes")
+    camion = db.relationship("Camion", back_populates="viajes")
+    ruta = db.relationship("Ruta", back_populates="viajes")
+    categoria = db.relationship("Categoria", back_populates="viajes")
+    documentos = db.relationship(
+        "Documento", back_populates="viaje", cascade="all, delete-orphan"
+    )
+
+    @property
+    def estiva_total(self):
+        return (self.estiva_chofer or Decimal("0")) + (
+            self.estiba_ayudante or Decimal("0")
+        )
+
+    @property
+    def total_costos(self):
+        total = Decimal("0")
+        for value in (
+            self.peaje,
+            self.viatico,
+            self.combustible,
+            self.otros_gastos,
+            self.valor_chofer,
+        ):
+            total += value or Decimal("0")
+        return total
+
+    @property
+    def utilidad(self):
+        return (self.tarifa or Decimal("0")) - self.total_costos
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "fecha": _date(self.fecha),
+            "empresa_id": self.empresa_id,
+            "empresa": self.empresa.nombre if self.empresa else None,
+            "chofer_id": self.chofer_id,
+            "camion_id": self.camion_id,
+            "ruta_id": self.ruta_id,
+            "ruta": self.ruta.nombre if self.ruta else None,
+            "categoria_id": self.categoria_id,
+            "num_guia": self.num_guia,
+            "tarifa": _num(self.tarifa),
+            "total_costos": _num(self.total_costos),
+            "utilidad": _num(self.utilidad),
+            "estado_cobro": self.estado_cobro,
+            "fecha_vencimiento": _date(self.fecha_vencimiento),
+            "fecha_cobro": _date(self.fecha_cobro),
+        }
+
+
+class Gasto(db.Model):
+    __tablename__ = "gastos"
+    __table_args__ = (
+        db.UniqueConstraint(
+            "costo_fijo_id", "fecha", name="uq_gasto_costo_fijo_fecha"
+        ),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    fecha = db.Column(db.Date, nullable=False)
+    tipo = db.Column(
+        db.Enum(
+            "combustible",
+            "mantenimiento",
+            "peaje",
+            "viatico",
+            "sueldo",
+            "comida",
+            "otros",
+            "costo_fijo",
+            name="gasto_tipo",
+        ),
+        default="otros",
+        nullable=False,
+    )
+    vehiculo_id = db.Column(db.Integer, db.ForeignKey("camiones.id"))
+    proveedor_id = db.Column(db.Integer, db.ForeignKey("empresas.id"))
+    viaje_id = db.Column(db.Integer, db.ForeignKey("viajes.id"))
+    costo_fijo_id = db.Column(db.Integer, db.ForeignKey("costos_fijos.id"))
+    descripcion = db.Column(db.String(200))
+    comprobante = db.Column(db.String(60))
+    galones = db.Column(db.Numeric(10, 2))
+    odometro = db.Column(db.Numeric(12, 2))
+    rendimiento_km_gal = db.Column(db.Numeric(6, 2))
+    monto = db.Column(db.Numeric(12, 2), default=Decimal("0"), nullable=False)
+    estado_pago = db.Column(
+        db.Enum("pendiente", "pagado", name="gasto_estado_pago"),
+        default="pendiente",
+        nullable=False,
+    )
+    fecha_vencimiento = db.Column(db.Date)
+    fecha_pago = db.Column(db.Date)
+    notas = db.Column(db.Text)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    vehiculo = db.relationship("Camion", back_populates="gastos")
+    proveedor = db.relationship("Empresa", foreign_keys=[proveedor_id])
+    viaje = db.relationship("Viaje", foreign_keys=[viaje_id])
+    costo_fijo = db.relationship("CostoFijo", back_populates="gastos")
+    documento = db.relationship(
+        "Documento",
+        back_populates="gasto",
+        uselist=False,
+        foreign_keys="Documento.gasto_id",
+    )
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "fecha": _date(self.fecha),
+            "tipo": self.tipo,
+            "vehiculo_id": self.vehiculo_id,
+            "proveedor_id": self.proveedor_id,
+            "viaje_id": self.viaje_id,
+            "costo_fijo_id": self.costo_fijo_id,
+            "descripcion": self.descripcion,
+            "comprobante": self.comprobante,
+            "galones": _num(self.galones),
+            "odometro": _num(self.odometro),
+            "rendimiento_km_gal": _num(self.rendimiento_km_gal),
+            "monto": _num(self.monto),
+            "estado_pago": self.estado_pago,
+            "fecha_vencimiento": _date(self.fecha_vencimiento),
+            "fecha_pago": _date(self.fecha_pago),
+        }
+
+
+class Documento(db.Model):
+    __tablename__ = "documentos"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tipo = db.Column(
+        db.Enum("cobro", "pago", name="documento_tipo"), nullable=False
+    )
+    empresa_id = db.Column(db.Integer, db.ForeignKey("empresas.id"))
+    acreedor_nombre = db.Column(db.String(160))
+    concepto = db.Column(db.String(200))
+    monto_total = db.Column(db.Numeric(12, 2), nullable=False)
+    fecha_emision = db.Column(db.Date, nullable=False)
+    fecha_vencimiento = db.Column(db.Date)
+    estado = db.Column(
+        db.Enum("pendiente", "parcial", "pagado", name="documento_estado"),
+        default="pendiente",
+        nullable=False,
+    )
+    viaje_id = db.Column(db.Integer, db.ForeignKey("viajes.id"))
+    gasto_id = db.Column(db.Integer, db.ForeignKey("gastos.id"))
+    notas = db.Column(db.Text)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    anulado = db.Column(db.Boolean, default=False, nullable=False)
+    anulado_at = db.Column(db.DateTime)
+    anulado_motivo = db.Column(db.Text)
+    vencimiento_manual = db.Column(db.Boolean, default=False, nullable=False)
+
+    empresa = db.relationship("Empresa", back_populates="documentos")
+    viaje = db.relationship("Viaje", back_populates="documentos")
+    gasto = db.relationship(
+        "Gasto", back_populates="documento", foreign_keys=[gasto_id]
+    )
+    abonos = db.relationship(
+        "Abono",
+        back_populates="documento",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+        order_by="Abono.fecha",
+    )
+
+    @property
+    def monto_pagado(self):
+        total = Decimal("0")
+        for abono in self.abonos:
+            if abono.anulado:
+                continue
+            total += abono.monto or Decimal("0")
+        return total
+
+    @property
+    def saldo(self):
+        return (self.monto_total or Decimal("0")) - self.monto_pagado
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "tipo": self.tipo,
+            "empresa_id": self.empresa_id,
+            "empresa": self.empresa.nombre if self.empresa else None,
+            "acreedor_nombre": self.acreedor_nombre,
+            "concepto": self.concepto,
+            "monto_total": _num(self.monto_total),
+            "monto_pagado": _num(self.monto_pagado),
+            "saldo": _num(self.saldo),
+            "fecha_emision": _date(self.fecha_emision),
+            "fecha_vencimiento": _date(self.fecha_vencimiento),
+            "estado": self.estado,
+            "anulado": self.anulado,
+            "vencimiento_manual": self.vencimiento_manual,
+            "viaje_id": self.viaje_id,
+            "gasto_id": self.gasto_id,
+        }
+
+
+class Abono(db.Model):
+    __tablename__ = "abonos"
+
+    id = db.Column(db.Integer, primary_key=True)
+    documento_id = db.Column(
+        db.Integer, db.ForeignKey("documentos.id"), nullable=False
+    )
+    fecha = db.Column(db.Date, nullable=False)
+    monto = db.Column(db.Numeric(12, 2), nullable=False)
+    metodo = db.Column(
+        db.Enum("efectivo", "transferencia", "cheque", "otro", name="abono_metodo"),
+        default="efectivo",
+        nullable=False,
+    )
+    referencia = db.Column(db.String(80))
+    notas = db.Column(db.Text)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    anulado = db.Column(db.Boolean, default=False, nullable=False)
+    anulado_at = db.Column(db.DateTime)
+    anulado_motivo = db.Column(db.Text)
+
+    documento = db.relationship("Documento", back_populates="abonos")
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "documento_id": self.documento_id,
+            "fecha": _date(self.fecha),
+            "monto": _num(self.monto),
+            "metodo": self.metodo,
+            "referencia": self.referencia,
+            "anulado": self.anulado,
+        }
+
+
+class CostoFijo(db.Model):
+    __tablename__ = "costos_fijos"
+
+    id = db.Column(db.Integer, primary_key=True)
+    concepto = db.Column(db.String(160), nullable=False)
+    empresa_id = db.Column(db.Integer, db.ForeignKey("empresas.id"))
+    acreedor_nombre = db.Column(db.String(160))
+    monto = db.Column(db.Numeric(12, 2), default=Decimal("0"), nullable=False)
+    periodicidad = db.Column(
+        db.Enum("semanal", "quincenal", "mensual", name="costo_fijo_periodicidad"),
+        default="mensual",
+        nullable=False,
+    )
+    dia_vencimiento = db.Column(db.Integer)
+    activo = db.Column(db.Boolean, default=True, nullable=False)
+    notas = db.Column(db.Text)
+
+    empresa = db.relationship("Empresa", back_populates="costos_fijos")
+    gastos = db.relationship("Gasto", back_populates="costo_fijo")
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "concepto": self.concepto,
+            "empresa_id": self.empresa_id,
+            "acreedor_nombre": self.acreedor_nombre,
+            "monto": _num(self.monto),
+            "periodicidad": self.periodicidad,
+            "dia_vencimiento": self.dia_vencimiento,
+            "activo": self.activo,
+        }
+
+
+class Parametro(db.Model):
+    __tablename__ = "parametros"
+
+    id = db.Column(db.Integer, primary_key=True)
+    clave = db.Column(db.String(60), unique=True, nullable=False)
+    valor = db.Column(db.String(120))
+    descripcion = db.Column(db.String(200))
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "clave": self.clave,
+            "valor": self.valor,
+            "descripcion": self.descripcion,
+        }
+
+
+class PeriodoCierre(db.Model):
+    __tablename__ = "periodos_cierre"
+
+    id = db.Column(db.Integer, primary_key=True)
+    nombre = db.Column(db.String(120), nullable=False)
+    tipo = db.Column(
+        db.Enum(
+            "semanal",
+            "quincenal",
+            "mensual",
+            "personalizado",
+            name="periodo_cierre_tipo",
+        ),
+        default="mensual",
+        nullable=False,
+    )
+    fecha_inicio = db.Column(db.Date, nullable=False)
+    fecha_fin = db.Column(db.Date, nullable=False)
+    total_ingresos = db.Column(db.Numeric(12, 2), default=Decimal("0"))
+    total_gastos = db.Column(db.Numeric(12, 2), default=Decimal("0"))
+    utilidad = db.Column(db.Numeric(12, 2), default=Decimal("0"))
+    total_cxc = db.Column(db.Numeric(12, 2), default=Decimal("0"))
+    total_cxp = db.Column(db.Numeric(12, 2), default=Decimal("0"))
+    saldo_caja = db.Column(db.Numeric(12, 2), default=Decimal("0"))
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    notas = db.Column(db.Text)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "nombre": self.nombre,
+            "tipo": self.tipo,
+            "fecha_inicio": _date(self.fecha_inicio),
+            "fecha_fin": _date(self.fecha_fin),
+            "total_ingresos": _num(self.total_ingresos),
+            "total_gastos": _num(self.total_gastos),
+            "utilidad": _num(self.utilidad),
+            "total_cxc": _num(self.total_cxc),
+            "total_cxp": _num(self.total_cxp),
+            "saldo_caja": _num(self.saldo_caja),
+        }
+
+
+class LiquidacionSueldo(db.Model):
+    __tablename__ = "liquidaciones_sueldo"
+
+    id = db.Column(db.Integer, primary_key=True)
+    chofer_id = db.Column(
+        db.Integer, db.ForeignKey("choferes.id"), nullable=False, index=True
+    )
+    anio = db.Column(db.Integer, nullable=False)
+    mes = db.Column(db.Integer, nullable=False)
+    quincena = db.Column(db.Integer, nullable=False)
+    fecha_inicio = db.Column(db.Date, nullable=False)
+    fecha_fin = db.Column(db.Date, nullable=False)
+    fecha_pago = db.Column(db.Date, nullable=False)
+    base = db.Column(db.Numeric(12, 2), default=Decimal("0"), nullable=False)
+    viaticos = db.Column(db.Numeric(12, 2), default=Decimal("0"), nullable=False)
+    estivas = db.Column(db.Numeric(12, 2), default=Decimal("0"), nullable=False)
+    otros_ingresos = db.Column(
+        db.Numeric(12, 2), default=Decimal("0"), nullable=False
+    )
+    adelantos = db.Column(db.Numeric(12, 2), default=Decimal("0"), nullable=False)
+    prestamos = db.Column(db.Numeric(12, 2), default=Decimal("0"), nullable=False)
+    otros_descuentos = db.Column(
+        db.Numeric(12, 2), default=Decimal("0"), nullable=False
+    )
+    total_devengado = db.Column(
+        db.Numeric(12, 2), default=Decimal("0"), nullable=False
+    )
+    total_deducciones = db.Column(
+        db.Numeric(12, 2), default=Decimal("0"), nullable=False
+    )
+    neto = db.Column(db.Numeric(12, 2), default=Decimal("0"), nullable=False)
+    gasto_id = db.Column(db.Integer, db.ForeignKey("gastos.id"))
+    documento_id = db.Column(db.Integer, db.ForeignKey("documentos.id"))
+    documento_estiva_id = db.Column(db.Integer, db.ForeignKey("documentos.id"))
+    estado = db.Column(
+        db.Enum("generada", "pagada", name="liquidacion_sueldo_estado"),
+        default="generada",
+        nullable=False,
+    )
+    notas = db.Column(db.Text)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    anulada = db.Column(db.Boolean, default=False, nullable=False)
+    anulada_at = db.Column(db.DateTime)
+    anulada_motivo = db.Column(db.Text)
+
+    chofer = db.relationship("Chofer", back_populates="liquidaciones_sueldo")
+    gasto = db.relationship("Gasto", foreign_keys=[gasto_id])
+    documento = db.relationship("Documento", foreign_keys=[documento_id])
+    documento_estiva = db.relationship(
+        "Documento", foreign_keys=[documento_estiva_id]
+    )
+    detalles = db.relationship(
+        "LiquidacionDetalle",
+        back_populates="liquidacion",
+        cascade="all, delete-orphan",
+        order_by="LiquidacionDetalle.id",
+    )
+    viajes = db.relationship(
+        "LiquidacionViaje",
+        back_populates="liquidacion",
+        cascade="all, delete-orphan",
+        order_by="LiquidacionViaje.fecha",
+    )
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "chofer_id": self.chofer_id,
+            "chofer": self.chofer.nombre if self.chofer else None,
+            "anio": self.anio,
+            "mes": self.mes,
+            "quincena": self.quincena,
+            "fecha_inicio": _date(self.fecha_inicio),
+            "fecha_fin": _date(self.fecha_fin),
+            "fecha_pago": _date(self.fecha_pago),
+            "base": _num(self.base),
+            "viaticos": _num(self.viaticos),
+            "estivas": _num(self.estivas),
+            "otros_ingresos": _num(self.otros_ingresos),
+            "adelantos": _num(self.adelantos),
+            "prestamos": _num(self.prestamos),
+            "otros_descuentos": _num(self.otros_descuentos),
+            "total_devengado": _num(self.total_devengado),
+            "total_deducciones": _num(self.total_deducciones),
+            "neto": _num(self.neto),
+            "gasto_id": self.gasto_id,
+            "documento_id": self.documento_id,
+            "documento_estiva_id": self.documento_estiva_id,
+            "estado": self.estado,
+            "anulada": self.anulada,
+        }
+
+
+class LiquidacionDetalle(db.Model):
+    __tablename__ = "liquidacion_detalles"
+
+    id = db.Column(db.Integer, primary_key=True)
+    liquidacion_id = db.Column(
+        db.Integer, db.ForeignKey("liquidaciones_sueldo.id"), nullable=False
+    )
+    tipo = db.Column(
+        db.Enum("ingreso", "descuento", name="liquidacion_detalle_tipo"),
+        nullable=False,
+    )
+    origen = db.Column(
+        db.Enum(
+            "base",
+            "viatico",
+            "estiva",
+            "adelanto",
+            "prestamo",
+            "otro",
+            name="liquidacion_detalle_origen",
+        ),
+        nullable=False,
+    )
+    concepto = db.Column(db.String(200), nullable=False)
+    monto = db.Column(db.Numeric(12, 2), default=Decimal("0"), nullable=False)
+    referencia = db.Column(db.String(160))
+    prestamo_id = db.Column(db.Integer, db.ForeignKey("prestamos_chofer.id"))
+    adelanto_id = db.Column(db.Integer, db.ForeignKey("adelantos_sueldo.id"))
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    liquidacion = db.relationship(
+        "LiquidacionSueldo", back_populates="detalles"
+    )
+    prestamo = db.relationship("PrestamoChofer", foreign_keys=[prestamo_id])
+    adelanto = db.relationship("AdelantoSueldo", foreign_keys=[adelanto_id])
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "liquidacion_id": self.liquidacion_id,
+            "tipo": self.tipo,
+            "origen": self.origen,
+            "concepto": self.concepto,
+            "monto": _num(self.monto),
+            "referencia": self.referencia,
+            "prestamo_id": self.prestamo_id,
+            "adelanto_id": self.adelanto_id,
+        }
+
+
+class LiquidacionViaje(db.Model):
+    __tablename__ = "liquidacion_viajes"
+
+    id = db.Column(db.Integer, primary_key=True)
+    liquidacion_id = db.Column(
+        db.Integer, db.ForeignKey("liquidaciones_sueldo.id"), nullable=False
+    )
+    viaje_id = db.Column(db.Integer, db.ForeignKey("viajes.id"))
+    fecha = db.Column(db.Date, nullable=False)
+    empresa = db.Column(db.String(160))
+    ruta = db.Column(db.String(160))
+    tarifa = db.Column(db.Numeric(12, 2), default=Decimal("0"), nullable=False)
+    pct_chofer = db.Column(db.Numeric(5, 2), default=Decimal("0"))
+    valor_chofer = db.Column(
+        db.Numeric(12, 2), default=Decimal("0"), nullable=False
+    )
+    viatico = db.Column(db.Numeric(12, 2), default=Decimal("0"), nullable=False)
+    estiva_chofer = db.Column(
+        db.Numeric(12, 2), default=Decimal("0"), nullable=False
+    )
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    liquidacion = db.relationship("LiquidacionSueldo", back_populates="viajes")
+    viaje = db.relationship("Viaje", foreign_keys=[viaje_id])
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "viaje_id": self.viaje_id,
+            "fecha": _date(self.fecha),
+            "empresa": self.empresa,
+            "ruta": self.ruta,
+            "tarifa": _num(self.tarifa),
+            "pct_chofer": _num(self.pct_chofer),
+            "valor_chofer": _num(self.valor_chofer),
+            "viatico": _num(self.viatico),
+            "estiva_chofer": _num(self.estiva_chofer),
+        }
+
+
+class PrestamoChofer(db.Model):
+    __tablename__ = "prestamos_chofer"
+
+    id = db.Column(db.Integer, primary_key=True)
+    chofer_id = db.Column(
+        db.Integer, db.ForeignKey("choferes.id"), nullable=False
+    )
+    concepto = db.Column(db.String(200), nullable=False)
+    monto_total = db.Column(
+        db.Numeric(12, 2), default=Decimal("0"), nullable=False
+    )
+    cuota = db.Column(db.Numeric(12, 2), default=Decimal("0"), nullable=False)
+    numero_cuotas = db.Column(db.Integer, nullable=False)
+    cuotas_pagadas = db.Column(db.Integer, default=0, nullable=False)
+    fecha_inicio = db.Column(db.Date, nullable=False)
+    aplica_en = db.Column(
+        db.Enum("quincena", "fin_mes", "ambas", name="prestamo_aplica_en"),
+        default="fin_mes",
+        nullable=False,
+    )
+    activo = db.Column(db.Boolean, default=True, nullable=False)
+    notas = db.Column(db.Text)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    chofer = db.relationship("Chofer", back_populates="prestamos")
+
+    @property
+    def restantes(self):
+        return max(int(self.numero_cuotas or 0) - int(self.cuotas_pagadas or 0), 0)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "chofer_id": self.chofer_id,
+            "chofer": self.chofer.nombre if self.chofer else None,
+            "concepto": self.concepto,
+            "monto_total": _num(self.monto_total),
+            "cuota": _num(self.cuota),
+            "numero_cuotas": self.numero_cuotas,
+            "cuotas_pagadas": self.cuotas_pagadas,
+            "fecha_inicio": _date(self.fecha_inicio),
+            "aplica_en": self.aplica_en,
+            "activo": self.activo,
+        }
+
+
+class AdelantoSueldo(db.Model):
+    __tablename__ = "adelantos_sueldo"
+
+    id = db.Column(db.Integer, primary_key=True)
+    chofer_id = db.Column(
+        db.Integer, db.ForeignKey("choferes.id"), nullable=False
+    )
+    fecha = db.Column(db.Date, nullable=False)
+    concepto = db.Column(db.String(200), nullable=False)
+    monto = db.Column(db.Numeric(12, 2), default=Decimal("0"), nullable=False)
+    aplica_en = db.Column(
+        db.Enum("quincena", "fin_mes", "ambas", name="adelanto_aplica_en"),
+        default="quincena",
+        nullable=False,
+    )
+    estado = db.Column(
+        db.Enum("pendiente", "aplicado", name="adelanto_estado"),
+        default="pendiente",
+        nullable=False,
+    )
+    liquidacion_id = db.Column(
+        db.Integer, db.ForeignKey("liquidaciones_sueldo.id")
+    )
+    notas = db.Column(db.Text)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    chofer = db.relationship("Chofer", back_populates="adelantos")
+    liquidacion = db.relationship("LiquidacionSueldo")
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "chofer_id": self.chofer_id,
+            "chofer": self.chofer.nombre if self.chofer else None,
+            "fecha": _date(self.fecha),
+            "concepto": self.concepto,
+            "monto": _num(self.monto),
+            "aplica_en": self.aplica_en,
+            "estado": self.estado,
+            "liquidacion_id": self.liquidacion_id,
+        }

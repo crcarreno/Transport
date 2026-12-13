@@ -1,0 +1,79 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import badge_tipo_doc %}
+
+{% block title %}Anulaciones{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <div>
+    <h1 class="h3 mb-1">Anulaciones</h1>
+    <p class="text-secondary mb-0">Registros anulados; se conservan con su observación.</p>
+  </div>
+</div>
+
+<div class="panel mb-4">
+  <div class="panel-header"><h2 class="panel-title">Abonos anulados</h2></div>
+  <div class="table-responsive">
+    <table class="table table-app">
+      <thead>
+        <tr>
+          <th>Abono</th>
+          <th>Cuenta</th>
+          <th>Fecha abono</th>
+          <th class="text-end">Monto</th>
+          <th>Anulado</th>
+          <th>Motivo</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in abonos %}
+        <tr>
+          <td>#{{ item.id }}</td>
+          <td><a href="{{ url_for('cuentas.detalle', id=item.documento_id) }}">#{{ item.documento_id }}</a></td>
+          <td class="text-nowrap">{{ item.fecha|fecha }}</td>
+          <td class="text-end money">{{ item.monto|money }}</td>
+          <td class="text-nowrap">{{ item.anulado_at|fecha }}</td>
+          <td>{{ item.anulado_motivo or '—' }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="text-center text-secondary py-4">No hay abonos anulados.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-header"><h2 class="panel-title">Cuentas anuladas</h2></div>
+  <div class="table-responsive">
+    <table class="table table-app">
+      <thead>
+        <tr>
+          <th>Cuenta</th>
+          <th>Tipo</th>
+          <th>Concepto</th>
+          <th>Emisión</th>
+          <th class="text-end">Monto</th>
+          <th>Anulada</th>
+          <th>Motivo</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in documentos %}
+        <tr>
+          <td>#{{ item.id }}</td>
+          <td>{{ badge_tipo_doc(item.tipo) }}</td>
+          <td class="text-truncate" style="max-width:240px">{{ item.concepto or '—' }}</td>
+          <td class="text-nowrap">{{ item.fecha_emision|fecha }}</td>
+          <td class="text-end money">{{ item.monto_total|money }}</td>
+          <td class="text-nowrap">{{ item.anulado_at|fecha }}</td>
+          <td>{{ item.anulado_motivo or '—' }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="text-center text-secondary py-4">No hay cuentas anuladas.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

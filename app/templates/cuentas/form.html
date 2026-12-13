@@ -1,0 +1,128 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import field, textarea %}
+
+{% block title %}Nueva cuenta{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <div>
+    <h1 class="h3 mb-1">Nueva cuenta</h1>
+    <p class="text-secondary mb-0">Registre una cuenta manual o seleccione un viaje sin cuenta por cobrar vigente.</p>
+  </div>
+  <a class="btn btn-outline-secondary" href="{{ return_to or url_for('cuentas.por_cobrar') }}">
+    <i class="bi bi-arrow-left me-1"></i> Volver
+  </a>
+</div>
+
+<form method="post" class="panel">
+  <input type="hidden" name="return_to" value="{{ return_to or '' }}">
+  <div class="panel-body">
+    <div class="row g-3">
+      <div class="col-md-4">
+        <label class="form-label" for="tipo">Tipo de cuenta <span class="text-danger">*</span></label>
+        <select class="form-select" id="tipo" name="tipo" required>
+          {% for opcion in tipos %}
+          <option value="{{ opcion }}">{{ 'Cuenta por cobrar' if opcion == 'cobro' else 'Cuenta por pagar' }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-8" id="viaje_group">
+        <label class="form-label" for="viaje_id">Viaje sin CxC vigente (opcional)</label>
+        <select class="form-select" id="viaje_id" name="viaje_id">
+          <option value="">— Cuenta manual —</option>
+          {% for v in viajes_sin_cuenta %}
+          <option value="{{ v.id }}"
+                  data-empresa="{{ v.empresa_id }}"
+                  data-concepto="{{ v.concepto }}"
+                  data-monto="{{ '%.2f'|format(v.monto) }}"
+                  data-emision="{{ v.emision.isoformat() }}"
+                  data-vencimiento="{{ v.vencimiento.isoformat() if v.vencimiento else '' }}">
+            #{{ v.id }} · {{ v.fecha|fecha }} · {{ v.empresa }} · {{ v.ruta }} · {{ v.monto|money }}
+          </option>
+          {% endfor %}
+        </select>
+        <div class="form-text">Al elegir un viaje, el monto se fija en tarifa + estiva.</div>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label" for="empresa_id">Empresa</label>
+        <select class="form-select" id="empresa_id" name="empresa_id">
+          <option value="">Sin empresa</option>
+          {% for empresa in empresas %}
+          <option value="{{ empresa.id }}">{{ empresa.nombre }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {{ field('acreedor_nombre', 'Acreedor (persona)', None, col='col-md-4', help='Si no es una empresa registrada') }}
+
+      {{ field('concepto', 'Concepto', None, col='col-md-8', placeholder='Descripción de la cuenta') }}
+      {{ field('monto_total', 'Monto total', None, type='number', step='0.01', min_value=0.01, required=True, col='col-md-4') }}
+
+      <div class="col-md-4">
+        <label class="form-label" for="fecha_emision">Fecha de emisión <span class="text-danger">*</span></label>
+        <input class="form-control" type="date" id="fecha_emision" name="fecha_emision"
+               data-default-today value="{{ today|fecha_input }}">
+      </div>
+      <div class="col-md-4">
+        <label class="form-label" for="fecha_vencimiento">Fecha de vencimiento</label>
+        <input class="form-control" type="date" id="fecha_vencimiento" name="fecha_vencimiento">
+      </div>
+
+      {{ textarea('notas', 'Notas', None, rows=2) }}
+    </div>
+  </div>
+  <div class="panel-header border-top border-bottom-0 justify-content-end">
+    <a class="btn btn-outline-secondary" href="{{ return_to or url_for('cuentas.por_cobrar') }}">Cancelar</a>
+    <button class="btn btn-primary" type="submit">
+      <i class="bi bi-check2 me-1"></i> Crear cuenta
+    </button>
+  </div>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var tipo = document.getElementById('tipo');
+  var grupo = document.getElementById('viaje_group');
+  var viaje = document.getElementById('viaje_id');
+  var empresa = document.getElementById('empresa_id');
+  var concepto = document.getElementById('concepto');
+  var monto = document.getElementById('monto_total');
+  var emision = document.getElementById('fecha_emision');
+  var vencimiento = document.getElementById('fecha_vencimiento');
+
+  function actualizarGrupo() {
+    if (!grupo) return;
+    var esCobro = tipo.value === 'cobro';
+    grupo.style.display = esCobro ? '' : 'none';
+    if (!esCobro) {
+      viaje.value = '';
+      if (monto) monto.readOnly = false;
+    }
+  }
+
+  if (tipo) {
+    tipo.addEventListener('change', actualizarGrupo);
+    actualizarGrupo();
+  }
+
+  if (viaje) {
+    viaje.addEventListener('change', function () {
+      var opcion = viaje.options[viaje.selectedIndex];
+      if (!viaje.value) {
+        if (monto) monto.readOnly = false;
+        return;
+      }
+      if (empresa) empresa.value = opcion.dataset.empresa || '';
+      if (concepto) concepto.value = opcion.dataset.concepto || '';
+      if (monto) {
+        monto.value = opcion.dataset.monto || '';
+        monto.readOnly = true;
+      }
+      if (emision && opcion.dataset.emision) emision.value = opcion.dataset.emision;
+      if (vencimiento) vencimiento.value = opcion.dataset.vencimiento || '';
+    });
+  }
+})();
+</script>
+{% endblock %}

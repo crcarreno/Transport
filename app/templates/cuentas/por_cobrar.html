@@ -1,0 +1,206 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import badge_estado, badge_tipo_doc %}
+
+{% block title %}Por cobrar{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <div>
+    <h1 class="h3 mb-1">Cuentas por cobrar</h1>
+    <p class="text-secondary mb-0">Cuentas por cobrar y saldos pendientes.</p>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    <a class="btn btn-outline-secondary" href="{{ url_for('cuentas.pagos', tipo='cobro') }}">
+      <i class="bi bi-list-check me-1"></i> Ver abonos
+    </a>
+    <a class="btn btn-primary" href="{{ url_for('cuentas.nuevo', return_to=return_to) }}">
+      <i class="bi bi-plus-lg me-1"></i> Nueva cuenta
+    </a>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-sm-6 col-lg-4">
+    <div class="card kpi-card kpi-cxc">
+      <div class="card-body">
+        <span class="kpi-icon"><i class="bi bi-cash-coin"></i></span>
+        <div>
+          <div class="kpi-label">Saldo total por cobrar</div>
+          <div class="kpi-value">{{ total_saldo|money }}</div>
+          <div class="kpi-sub">{{ items|length }} cuenta(s)</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-lg-4">
+    <div class="card kpi-card kpi-gastos">
+      <div class="card-body">
+        <span class="kpi-icon"><i class="bi bi-exclamation-triangle"></i></span>
+        <div>
+          <div class="kpi-label">Vencidos</div>
+          <div class="kpi-value">{{ items|selectattr('fecha_vencimiento')|selectattr('fecha_vencimiento', 'lt', today)|selectattr('estado', 'ne', 'pagado')|list|length }}</div>
+          <div class="kpi-sub">cuentas vencidas</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="panel mb-3">
+  <div class="panel-body">
+    <form class="row g-2 align-items-end" method="get" action="{{ url_for('cuentas.por_cobrar') }}">
+      <div class="col-sm-6 col-lg-4">
+        <label class="form-label" for="empresa_id">Empresa</label>
+        <select class="form-select" id="empresa_id" name="empresa_id">
+          <option value="">Todas</option>
+          {% for empresa in empresas %}
+          <option value="{{ empresa.id }}" {% if empresa_id == empresa.id %}selected{% endif %}>{{ empresa.nombre }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-sm-6 col-lg-3">
+        <label class="form-label" for="estado">Estado</label>
+        <select class="form-select" id="estado" name="estado">
+          <option value="">Todos</option>
+          {% for opcion in estados %}
+          <option value="{{ opcion }}" {% if estado == opcion %}selected{% endif %}>{{ opcion|capitalize }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-lg-5 d-flex gap-2">
+        <button class="btn btn-outline-primary" type="submit"><i class="bi bi-funnel me-1"></i> Filtrar</button>
+        <a class="btn btn-outline-secondary" href="{{ url_for('cuentas.por_cobrar') }}">Limpiar</a>
+      </div>
+    </form>
+  </div>
+</div>
+
+{% for grupo in agrupados %}
+<div class="panel mb-3">
+  <div class="panel-header">
+    <h2 class="panel-title"><i class="bi bi-building me-1"></i> {{ grupo.empresa }}</h2>
+    <span class="badge text-bg-primary fs-6">Saldo: {{ grupo.saldo|money }}</span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-app">
+      <thead>
+        <tr>
+          <th>Cuenta</th>
+          <th>Concepto</th>
+          <th>Emisión</th>
+          <th>Vencimiento</th>
+          <th class="text-end">Monto</th>
+          <th class="text-end">Abonado</th>
+          <th class="text-end">Saldo</th>
+          <th>Estado</th>
+          <th class="acciones">Acciones</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in grupo.documentos %}
+        <tr>
+          <td class="text-nowrap">#{{ item.id }} {{ badge_tipo_doc(item.tipo) }}</td>
+          <td style="max-width:280px">
+            <div class="d-flex align-items-center gap-1">
+              <span class="text-truncate">{{ item.concepto or '—' }}</span>
+              {% if item.viaje %}
+              <button class="btn btn-sm btn-link p-0" type="button"
+                      data-bs-toggle="modal" data-bs-target="#viajeModalC{{ item.id }}"
+                      title="Ver detalle del viaje">
+                <i class="bi bi-info-circle"></i>
+              </button>
+              {% endif %}
+            </div>
+          </td>
+          <td class="text-nowrap">{{ item.fecha_emision|fecha }}</td>
+          <td class="text-nowrap">
+            {{ item.fecha_vencimiento|fecha }}
+            {% if item.estado != 'pagado' and item.fecha_vencimiento and item.fecha_vencimiento < today %}
+            <span class="badge text-bg-danger">Vencido</span>
+            {% endif %}
+          </td>
+          <td class="text-end money">{{ item.monto_total|money }}</td>
+          <td class="text-end money">{{ item.monto_pagado|money }}</td>
+          <td class="text-end money fw-semibold">{{ item.saldo|money }}</td>
+          <td>{{ badge_estado(item.estado) }}</td>
+          <td class="acciones">
+            <a class="btn btn-sm btn-outline-primary" href="{{ url_for('cuentas.detalle', id=item.id, return_to=return_to) }}">
+              <i class="bi bi-eye"></i>
+            </a>
+            {% if item.saldo > 0 %}
+            <form class="d-inline" method="post" action="{{ url_for('cuentas.saldar', id=item.id) }}">
+              <input type="hidden" name="return_to" value="{{ return_to or '' }}">
+              <button class="btn btn-sm btn-outline-success" type="submit" title="Cobrar saldo"
+                      onclick="return confirm('¿Deseas sanear la deuda por {{ item.saldo|money }}?');">
+                <i class="bi bi-cash-coin"></i>
+              </button>
+            </form>
+            {% endif %}
+            <a class="btn btn-sm btn-outline-danger" href="{{ url_for('cuentas.anular_documento_form', id=item.id, return_to=return_to) }}" title="Anular cuenta">
+              <i class="bi bi-slash-circle"></i>
+            </a>
+            <form class="d-inline" method="post" action="{{ url_for('cuentas.eliminar', id=item.id) }}">
+              <input type="hidden" name="return_to" value="{{ return_to or '' }}">
+              <button class="btn btn-sm btn-outline-danger" type="submit"
+                      onclick="return confirm('¿Eliminar la cuenta #{{ item.id }}?');">
+                <i class="bi bi-trash"></i>
+              </button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% else %}
+<div class="panel">
+  <div class="panel-body text-center text-secondary py-5">
+    <i class="bi bi-inbox fs-2 d-block mb-2"></i>
+          No hay cuentas por cobrar para los filtros seleccionados.
+  </div>
+</div>
+{% endfor %}
+
+{% for item in items %}
+{% if item.viaje %}
+{% set v = item.viaje %}
+<div class="modal fade" id="viajeModalC{{ item.id }}" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">
+          Viaje #{{ v.id }} - {{ v.ruta.nombre if v.ruta else (v.destino_texto or 'Sin ruta') }}
+        </h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+      </div>
+      <div class="modal-body">
+        <dl class="row mb-0">
+          <dt class="col-sm-4">Fecha</dt><dd class="col-sm-8">{{ v.fecha|fecha }}</dd>
+          <dt class="col-sm-4">Empresa</dt><dd class="col-sm-8">{{ v.empresa.nombre if v.empresa else '—' }}</dd>
+          <dt class="col-sm-4">Ruta / destino</dt><dd class="col-sm-8">{{ v.ruta.nombre if v.ruta else (v.destino_texto or '—') }}</dd>
+          <dt class="col-sm-4">Categoría</dt><dd class="col-sm-8">{{ v.categoria.codigo if v.categoria else '—' }}</dd>
+          <dt class="col-sm-4">Chofer</dt><dd class="col-sm-8">{{ v.chofer.nombre if v.chofer else '—' }}</dd>
+          <dt class="col-sm-4">Camión</dt><dd class="col-sm-8">{{ v.camion.placa if v.camion else '—' }}</dd>
+          <dt class="col-sm-4">N. de guía</dt><dd class="col-sm-8">{{ v.num_guia or '—' }}</dd>
+          <dt class="col-sm-4">Tarifa</dt><dd class="col-sm-8 money">{{ v.tarifa|money }}</dd>
+          <dt class="col-sm-4">Estiva recuperable</dt><dd class="col-sm-8 money">{{ v.estiva_total|money }}</dd>
+          <dt class="col-sm-4">Peaje</dt><dd class="col-sm-8 money">{{ v.peaje|money }}</dd>
+          <dt class="col-sm-4">Viático</dt><dd class="col-sm-8 money">{{ v.viatico|money }}</dd>
+          <dt class="col-sm-4">Otros gastos</dt><dd class="col-sm-8 money">{{ v.otros_gastos|money }}</dd>
+          <dt class="col-sm-4">Valor chofer</dt><dd class="col-sm-8 money">{{ v.valor_chofer|money }}</dd>
+          <dt class="col-sm-4">Utilidad</dt><dd class="col-sm-8 money">{{ v.utilidad|money }}</dd>
+          <dt class="col-sm-4">Estado cobro</dt><dd class="col-sm-8">{{ v.estado_cobro|capitalize }}</dd>
+          <dt class="col-sm-4">Vence</dt><dd class="col-sm-8">{{ v.fecha_vencimiento|fecha }}</dd>
+        </dl>
+      </div>
+      <div class="modal-footer">
+        <a class="btn btn-outline-primary" href="{{ url_for('viajes.editar', id=v.id, return_to=return_to) }}">Editar viaje</a>
+        <button class="btn btn-secondary" type="button" data-bs-dismiss="modal">Cerrar</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endfor %}
+{% endblock %}

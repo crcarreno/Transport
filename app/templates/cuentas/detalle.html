@@ -1,0 +1,244 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import badge_estado, badge_tipo_doc %}
+
+{% block title %}Cuenta #{{ documento.id }}{% endblock %}
+
+{% block content %}
+{% set es_cobro = documento.tipo == 'cobro' %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <div>
+    <h1 class="h3 mb-1">
+      Cuenta #{{ documento.id }} {{ badge_tipo_doc(documento.tipo) }}
+    </h1>
+    <p class="text-secondary mb-0">
+      {{ 'Cuenta por cobrar' if es_cobro else 'Cuenta por pagar' }} ·
+      {{ documento.concepto or 'Sin concepto' }}
+    </p>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    <a class="btn btn-outline-secondary" href="{{ return_to or url_for('cuentas.por_cobrar' if es_cobro else 'cuentas.por_pagar') }}">
+      <i class="bi bi-arrow-left me-1"></i> Volver
+    </a>
+    {% if documento.saldo > 0 and not documento.anulado %}
+    <form method="post" action="{{ url_for('cuentas.saldar', id=documento.id) }}">
+      <input type="hidden" name="return_to" value="{{ return_to or '' }}">
+      <button class="btn btn-success" type="submit"
+              onclick="return confirm('¿Deseas sanear la deuda por {{ documento.saldo|money }}?');">
+        <i class="bi bi-cash-coin me-1"></i> {{ 'Cobrar saldo' if es_cobro else 'Pagar saldo' }}
+      </button>
+    </form>
+    {% endif %}
+    <form method="post" action="{{ url_for('cuentas.eliminar', id=documento.id) }}">
+      <input type="hidden" name="return_to" value="{{ return_to or '' }}">
+      <button class="btn btn-outline-danger" type="submit"
+              onclick="return confirm('¿Eliminar la cuenta #{{ documento.id }}?');">
+        <i class="bi bi-trash me-1"></i> Eliminar
+      </button>
+    </form>
+    {% if not documento.anulado %}
+    <a class="btn btn-outline-secondary" href="{{ url_for('cuentas.editar', id=documento.id, return_to=return_to) }}">
+      <i class="bi bi-calendar-event me-1"></i> Vencimiento
+    </a>
+    <a class="btn btn-outline-danger" href="{{ url_for('cuentas.anular_documento_form', id=documento.id, return_to=return_to) }}">
+      <i class="bi bi-slash-circle me-1"></i> Anular
+    </a>
+    {% endif %}
+  </div>
+</div>
+
+{% if documento.anulado %}
+<div class="alert alert-danger">
+  <strong>Cuenta anulada</strong> el {{ documento.anulado_at|fecha }}.
+  Motivo: {{ documento.anulado_motivo or '—' }}
+</div>
+{% endif %}
+
+<div class="row g-3 mb-4">
+  <div class="col-6 col-lg-3">
+    <div class="card kpi-card">
+      <div class="card-body">
+        <div>
+          <div class="kpi-label">Monto total</div>
+          <div class="kpi-value">{{ documento.monto_total|money }}</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card kpi-card">
+      <div class="card-body">
+        <div>
+          <div class="kpi-label">Abonado</div>
+          <div class="kpi-value">{{ documento.monto_pagado|money }}</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card kpi-card kpi-{{ 'cxc' if es_cobro else 'cxp' }}">
+      <div class="card-body">
+        <div>
+          <div class="kpi-label">Saldo</div>
+          <div class="kpi-value">{{ documento.saldo|money }}</div>
+          <div class="kpi-sub">{{ badge_estado(documento.estado) }}</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card kpi-card">
+      <div class="card-body">
+        <div>
+          <div class="kpi-label">Vencimiento</div>
+          <div class="kpi-value fs-5">{{ documento.fecha_vencimiento|fecha or '—' }}</div>
+          <div class="kpi-sub">
+            {% if documento.estado != 'pagado' and documento.fecha_vencimiento and documento.fecha_vencimiento < today %}
+            <span class="text-danger fw-semibold">Vencido</span>
+            {% else %}Emisión: {{ documento.fecha_emision|fecha }}{% endif %}
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-5">
+    <div class="panel mb-3">
+      <div class="panel-header"><h2 class="panel-title">Datos de la cuenta</h2></div>
+      <div class="panel-body">
+        <dl class="row mb-0 small">
+          <dt class="col-5 text-secondary">Empresa</dt>
+          <dd class="col-7">{{ documento.empresa.nombre if documento.empresa else '—' }}</dd>
+          <dt class="col-5 text-secondary">Acreedor</dt>
+          <dd class="col-7">{{ documento.acreedor_nombre or '—' }}</dd>
+          <dt class="col-5 text-secondary">Concepto</dt>
+          <dd class="col-7">{{ documento.concepto or '—' }}</dd>
+          <dt class="col-5 text-secondary">Emisión</dt>
+          <dd class="col-7">{{ documento.fecha_emision|fecha }}</dd>
+          <dt class="col-5 text-secondary">Vencimiento</dt>
+          <dd class="col-7">{{ documento.fecha_vencimiento|fecha or '—' }}</dd>
+          <dt class="col-5 text-secondary">Viaje</dt>
+          <dd class="col-7">
+            {% if documento.viaje_id %}#{{ documento.viaje_id }}{% else %}—{% endif %}
+          </dd>
+          <dt class="col-5 text-secondary">Gasto</dt>
+          <dd class="col-7">
+            {% if documento.gasto_id %}#{{ documento.gasto_id }}{% else %}—{% endif %}
+          </dd>
+          <dt class="col-5 text-secondary">Notas</dt>
+          <dd class="col-7">{{ documento.notas or '—' }}</dd>
+        </dl>
+      </div>
+    </div>
+
+    {% if documento.saldo > 0 and not documento.anulado %}
+    <div class="panel">
+      <div class="panel-header">
+        <h2 class="panel-title"><i class="bi bi-plus-circle me-1"></i> Registrar abono</h2>
+      </div>
+      <div class="panel-body">
+        <form method="post" action="{{ url_for('cuentas.abonar', id=documento.id) }}">
+          <input type="hidden" name="return_to" value="{{ return_to or '' }}">
+          <div class="row g-2">
+            <div class="col-6">
+              <label class="form-label" for="monto">Monto</label>
+              <input class="form-control text-end" type="number" step="0.01" min="0.01"
+                     max="{{ documento.saldo }}" id="monto" name="monto" required>
+            </div>
+            <div class="col-6">
+              <label class="form-label" for="fecha">Fecha</label>
+              <input class="form-control" type="date" id="fecha" name="fecha"
+                     data-default-today value="{{ today|fecha_input }}">
+            </div>
+            <div class="col-6">
+              <label class="form-label" for="metodo">Método</label>
+              <select class="form-select" id="metodo" name="metodo">
+                {% for metodo in metodos %}
+                <option value="{{ metodo }}" {% if metodo == 'efectivo' %}selected{% endif %}>{{ metodo|capitalize }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-6">
+              <label class="form-label" for="referencia">Referencia</label>
+              <input class="form-control" type="text" id="referencia" name="referencia">
+            </div>
+            <div class="col-12">
+              <label class="form-label" for="notas">Notas</label>
+              <textarea class="form-control" id="notas" name="notas" rows="2"></textarea>
+            </div>
+            <div class="col-12 d-grid mt-1">
+              <button class="btn btn-primary" type="submit">
+                <i class="bi bi-check2 me-1"></i> Registrar abono
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="col-lg-7">
+    <div class="panel h-100">
+      <div class="panel-header">
+        <h2 class="panel-title"><i class="bi bi-list-ul me-1"></i> Abonos registrados</h2>
+        <span class="badge text-bg-light border">{{ abonos|length }}</span>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-app">
+          <thead>
+            <tr>
+              <th>Fecha</th>
+              <th class="text-end">Monto</th>
+              <th>Método</th>
+              <th>Referencia</th>
+              <th>Notas</th>
+              <th>Estado</th>
+              <th class="acciones">Acciones</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for abono in abonos %}
+            <tr>
+              <td class="text-nowrap">{{ abono.fecha|fecha }}</td>
+              <td class="text-end money">{{ abono.monto|money }}</td>
+              <td class="text-capitalize">{{ abono.metodo }}</td>
+              <td>{{ abono.referencia or '—' }}</td>
+              <td>{{ abono.notas or '—' }}</td>
+              <td>
+                {% if abono.anulado %}
+                <span class="badge text-bg-danger">Anulado</span>
+                {% else %}
+                <span class="badge text-bg-success">Vigente</span>
+                {% endif %}
+              </td>
+              <td class="acciones">
+                {% if not abono.anulado %}
+                <a class="btn btn-sm btn-outline-danger"
+                   href="{{ url_for('cuentas.anular_abono_form', id=abono.id, return_to=return_to) }}"
+                   title="Anular abono">
+                  <i class="bi bi-slash-circle"></i>
+                </a>
+                {% endif %}
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="7" class="text-center text-secondary py-4">Aún no hay abonos registrados.</td></tr>
+            {% endfor %}
+          </tbody>
+          {% if abonos %}
+          <tfoot>
+            <tr class="table-total">
+              <td>Total abonado</td>
+              <td class="text-end money">{{ documento.monto_pagado|money }}</td>
+              <td colspan="5"></td>
+            </tr>
+          </tfoot>
+          {% endif %}
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

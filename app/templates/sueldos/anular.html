@@ -1,0 +1,41 @@
+{% extends 'base.html' %}
+
+{% block title %}Anular liquidación #{{ liquidacion.id }}{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <div>
+    <h1 class="h3 mb-1">Anular liquidación</h1>
+    <p class="text-secondary mb-0">
+      {{ liquidacion.chofer.nombre if liquidacion.chofer else 'Chofer' }} ·
+      {{ liquidacion.mes }}/{{ liquidacion.anio }} · Q{{ liquidacion.quincena }}
+    </p>
+  </div>
+</div>
+
+{% if liquidacion.anulada %}
+<div class="alert alert-warning">Esta liquidación ya está anulada.</div>
+{% else %}
+<div class="panel">
+  <div class="panel-body">
+    <p class="mb-3">
+      Se conservará la liquidación como historial, pero se anularán sus cuentas por pagar
+      (sueldo y estiva) y se revertirán los adelantos y cuotas de préstamos aplicados.
+      Después podrás generarla nuevamente.
+    </p>
+    <form method="post">
+      <input type="hidden" name="return_to" value="{{ return_to or '' }}">
+      <div class="mb-3">
+        <label class="form-label" for="motivo">Motivo / observación <span class="text-danger">*</span></label>
+        <textarea class="form-control" id="motivo" name="motivo" rows="3" required></textarea>
+      </div>
+      <button class="btn btn-danger" type="submit"
+              onclick="return confirm('¿Anular la liquidación #{{ liquidacion.id }}? Se quitarán sus cuentas por pagar.');">
+        <i class="bi bi-slash-circle me-1"></i> Anular liquidación
+      </button>
+      <a class="btn btn-outline-secondary" href="{{ return_to or url_for('sueldos.detalle', id=liquidacion.id) }}">Cancelar</a>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

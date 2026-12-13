@@ -1,0 +1,84 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import badge_estado %}
+
+{% block title %}Préstamos{% endblock %}
+
+{% block content %}
+{% set aplica_labels = {'quincena': 'Quincena', 'fin_mes': 'Fin de mes', 'ambas': 'Ambas'} %}
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <div>
+    <h1 class="h3 mb-1">Préstamos</h1>
+    <p class="text-secondary mb-0">Préstamos a choferes descontados por cuotas.</p>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    <a class="btn btn-primary" href="{{ url_for('sueldos.prestamo_nuevo', return_to=return_to) }}">
+      <i class="bi bi-plus-lg me-1"></i> Nuevo préstamo
+    </a>
+    <a class="btn btn-outline-secondary" href="{{ url_for('sueldos.index') }}">
+      <i class="bi bi-arrow-left me-1"></i> Volver a sueldos
+    </a>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="table-responsive">
+    <table class="table table-app">
+      <thead>
+        <tr>
+          <th>Chofer</th>
+          <th>Concepto</th>
+          <th class="text-end">Total</th>
+          <th class="text-end">Cuota</th>
+          <th class="text-end">Cuotas</th>
+          <th>Aplica en</th>
+          <th>Activo</th>
+          <th class="acciones">Acciones</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in items %}
+        <tr>
+          <td>{{ item.chofer.nombre if item.chofer else '—' }}</td>
+          <td>{{ item.concepto }}</td>
+          <td class="text-end money">{{ item.monto_total|money }}</td>
+          <td class="text-end money">{{ item.cuota|money }}</td>
+          <td class="text-end text-nowrap">{{ item.cuotas_pagadas }}/{{ item.numero_cuotas }}</td>
+          <td>{{ aplica_labels.get(item.aplica_en, item.aplica_en|replace('_', ' ')) }}</td>
+          <td>{{ badge_estado('activo' if item.activo else 'inactivo') }}</td>
+          <td class="acciones">
+            <a class="btn btn-sm btn-outline-secondary"
+               href="{{ url_for('sueldos.prestamo_editar', id=item.id, return_to=return_to) }}"
+               title="Editar préstamo">
+              <i class="bi bi-pencil"></i>
+            </a>
+            {% if (item.cuotas_pagadas or 0)|int == 0 %}
+            <form class="d-inline" method="post" action="{{ url_for('sueldos.prestamo_eliminar', id=item.id) }}">
+              <input type="hidden" name="return_to" value="{{ return_to or '' }}">
+              <button class="btn btn-sm btn-outline-danger" type="submit"
+                      title="Eliminar préstamo"
+                      onclick="return confirm('¿Eliminar el préstamo #{{ item.id }}?');">
+                <i class="bi bi-trash"></i>
+              </button>
+            </form>
+            {% else %}
+            <button class="btn btn-sm btn-outline-danger" type="button" disabled
+                    title="No se puede eliminar: tiene cuotas aplicadas">
+              <i class="bi bi-trash"></i>
+            </button>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="8" class="text-center text-secondary py-4">
+            <i class="bi bi-inbox fs-4 d-block mb-1"></i>
+            No hay préstamos registrados.
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

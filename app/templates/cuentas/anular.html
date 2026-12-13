@@ -1,0 +1,37 @@
+{% extends 'base.html' %}
+
+{% block title %}Anular {{ 'abono' if tipo_objeto == 'abono' else 'cuenta' }}{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <div>
+    <h1 class="h3 mb-1">Anular {{ 'abono' if tipo_objeto == 'abono' else 'cuenta' }}</h1>
+    <p class="text-secondary mb-0">El registro no se borra; queda marcado como anulado con su observación.</p>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-body">
+    {% if tipo_objeto == 'abono' %}
+    <p class="mb-1"><strong>Abono #{{ objeto.id }}</strong> · {{ objeto.fecha|fecha }} · {{ objeto.monto|money }}</p>
+    <p class="text-secondary">Cuenta #{{ objeto.documento_id }} · {{ objeto.documento.concepto or 'Sin concepto' }}</p>
+    {% else %}
+    <p class="mb-1"><strong>Cuenta #{{ objeto.id }}</strong> · {{ objeto.concepto or 'Sin concepto' }} · {{ objeto.monto_total|money }}</p>
+    <p class="text-secondary">{{ 'Por cobrar' if objeto.tipo == 'cobro' else 'Por pagar' }} · {{ objeto.estado }}</p>
+    {% endif %}
+
+    <form method="post" class="mt-3">
+      <input type="hidden" name="return_to" value="{{ return_to or '' }}">
+      <div class="mb-3">
+        <label class="form-label" for="motivo">Motivo / observación <span class="text-danger">*</span></label>
+        <textarea class="form-control" id="motivo" name="motivo" rows="3" required></textarea>
+      </div>
+      <button class="btn btn-danger" type="submit"
+              onclick="return confirm('¿Anular este registro? No se borrará, quedará marcado como anulado.');">
+        <i class="bi bi-slash-circle me-1"></i> Anular
+      </button>
+      <a class="btn btn-outline-secondary" href="{{ return_to or url_for('cuentas.pagos') }}">Cancelar</a>
+    </form>
+  </div>
+</div>
+{% endblock %}

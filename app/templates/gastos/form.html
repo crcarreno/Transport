@@ -1,0 +1,187 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import field, textarea %}
+
+{% set editing = gasto.id is not none %}
+{% block title %}{{ 'Editar' if editing else 'Nuevo' }} gasto{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <div>
+    <h1 class="h3 mb-1">{{ 'Editar gasto' if editing else 'Nuevo gasto' }}</h1>
+    <p class="text-secondary mb-0">Detalle del gasto y su estado de pago.</p>
+  </div>
+  <a class="btn btn-outline-secondary" href="{{ return_to or url_for('gastos.index') }}">
+    <i class="bi bi-arrow-left me-1"></i> Volver
+  </a>
+</div>
+
+<form method="post" class="panel"
+      data-precio-diesel="{{ precio_diesel }}"
+      data-rendimiento-default="{{ rendimiento_default }}">
+  <input type="hidden" name="return_to" value="{{ return_to or '' }}">
+  <div class="panel-body">
+    <div class="row g-3">
+      <div class="col-md-3">
+        <label class="form-label" for="fecha">Fecha <span class="text-danger">*</span></label>
+        <input class="form-control" type="date" id="fecha" name="fecha" required
+               data-default-today value="{{ gasto.fecha|fecha_input if gasto.fecha else '' }}">
+      </div>
+      <div class="col-md-3">
+        <label class="form-label" for="tipo">Tipo <span class="text-danger">*</span></label>
+        <select class="form-select" id="tipo" name="tipo" required>
+          {% for opcion in tipos %}
+          <option value="{{ opcion }}" {% if gasto.tipo == opcion %}selected{% endif %}>{{ opcion|capitalize }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label" for="vehiculo_id">Vehículo</label>
+        <select class="form-select" id="vehiculo_id" name="vehiculo_id">
+          <option value="">Sin vehículo</option>
+          {% for camion in camiones %}
+          <option value="{{ camion.id }}" data-rendimiento="{{ camion.rendimiento_km_gal }}" {% if gasto.vehiculo_id == camion.id %}selected{% endif %}>{{ camion.placa }}{% if camion.marca %} · {{ camion.marca }}{% endif %}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label" for="proveedor_id">Proveedor</label>
+        <select class="form-select" id="proveedor_id" name="proveedor_id">
+          <option value="">Sin proveedor</option>
+          {% for empresa in empresas %}
+          <option value="{{ empresa.id }}" {% if gasto.proveedor_id == empresa.id %}selected{% endif %}>{{ empresa.nombre }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="col-md-6">
+        <label class="form-label" for="viaje_id">Viaje (opcional)</label>
+        <select class="form-select" id="viaje_id" name="viaje_id">
+          <option value="">Sin viaje</option>
+          {% for v in viajes %}
+          <option value="{{ v.id }}" {% if gasto.viaje_id == v.id %}selected{% endif %}>
+            #{{ v.id }} · {{ v.fecha|fecha }} · {{ v.empresa.nombre if v.empresa else 'Sin empresa' }} · {{ v.ruta.nombre if v.ruta else (v.destino_texto or 'Sin ruta') }}
+          </option>
+          {% endfor %}
+        </select>
+        <div class="form-text">En viáticos se asigna automáticamente; en otros gastos puedes vincularlo.</div>
+      </div>
+
+      {{ field('descripcion', 'Descripción', gasto.descripcion, col='col-md-6', placeholder='Detalle del gasto') }}
+      {{ field('comprobante', 'Comprobante', gasto.comprobante, col='col-md-3') }}
+
+      {{ field('monto', 'Monto', gasto.monto if gasto.monto is not none else '0.00', type='number', step='0.01', min_value=0, required=True, col='col-md-3') }}
+      <div class="col-md-3">
+        <label class="form-label" for="estado_pago">Estado de pago <span class="text-danger">*</span></label>
+        <select class="form-select" id="estado_pago" name="estado_pago" required>
+          {% for opcion in estados_pago %}
+          <option value="{{ opcion }}" {% if gasto.estado_pago == opcion %}selected{% endif %}>{{ opcion|capitalize }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label" for="fecha_vencimiento">Vencimiento</label>
+        <input class="form-control" type="date" id="fecha_vencimiento" name="fecha_vencimiento"
+               value="{{ gasto.fecha_vencimiento|fecha_input if gasto.fecha_vencimiento else '' }}">
+      </div>
+      <div class="col-md-3">
+        <label class="form-label" for="fecha_pago">Fecha de pago</label>
+        <input class="form-control" type="date" id="fecha_pago" name="fecha_pago"
+               value="{{ gasto.fecha_pago|fecha_input if gasto.fecha_pago else '' }}">
+      </div>
+
+      {{ textarea('notas', 'Notas', gasto.notas, rows=2) }}
+    </div>
+
+    <div class="row g-3 mt-1" id="combustible_fields">
+      <div class="col-12">
+        <h2 class="section-title mb-1">Cálculo de combustible</h2>
+        <p class="text-secondary small mb-0">El monto se convierte a galones con el precio del diésel.</p>
+      </div>
+      {{ field('galones', 'Galones', gasto.galones, type='number', step='0.01', min_value=0, col='col-md-3', help='Se calcula desde el monto; puedes ajustarlo') }}
+      {{ field('rendimiento_km_gal', 'Autonomía (km/galón)', gasto.rendimiento_km_gal, type='number', step='0.01', min_value=0, col='col-md-3', help='Precargado del camión o parámetro') }}
+      {{ field('odometro', 'Odómetro', gasto.odometro, type='number', step='0.01', min_value=0, col='col-md-3', help='Permite calcular km y rendimiento real') }}
+      <div class="col-md-3 d-flex align-items-end">
+        <div class="alert alert-info w-100 mb-0">
+          Precio diésel: <strong>{{ precio_diesel|money }}</strong><br>
+          Km estimados: <strong id="km_estimados">0</strong>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="panel-header border-top border-bottom-0 justify-content-end">
+    <a class="btn btn-outline-secondary" href="{{ return_to or url_for('gastos.index') }}">Cancelar</a>
+    <button class="btn btn-primary" type="submit">
+      <i class="bi bi-check2 me-1"></i> {{ 'Guardar cambios' if editing else 'Registrar gasto' }}
+    </button>
+  </div>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var form = document.querySelector('form.panel');
+  if (!form) return;
+  var tipo = document.getElementById('tipo');
+  var monto = document.getElementById('monto');
+  var galones = document.getElementById('galones');
+  var autonomia = document.getElementById('rendimiento_km_gal');
+  var vehiculo = document.getElementById('vehiculo_id');
+  var km = document.getElementById('km_estimados');
+  var bloque = document.getElementById('combustible_fields');
+  if (!tipo || !galones || !bloque) return;
+
+  var precio = parseFloat(form.dataset.precioDiesel || '0') || 0;
+  var defecto = parseFloat(form.dataset.rendimientoDefault || '0') || 0;
+
+  function numero(valor) {
+    var n = parseFloat(String(valor || '0').replace(',', '.'));
+    return isFinite(n) ? n : 0;
+  }
+
+  function calcularKm() {
+    if (!km) return;
+    var g = numero(galones.value);
+    var r = numero(autonomia ? autonomia.value : 0);
+    km.textContent = (g * r).toFixed(2);
+  }
+
+  function recalcularGalones() {
+    if (tipo.value !== 'combustible') return;
+    var m = numero(monto.value);
+    if (precio > 0 && m > 0) {
+      galones.value = (m / precio).toFixed(2);
+    }
+    calcularKm();
+  }
+
+  function alternar() {
+    bloque.style.display = tipo.value === 'combustible' ? '' : 'none';
+  }
+
+  tipo.addEventListener('change', function () {
+    alternar();
+    if (tipo.value === 'combustible') calcularKm();
+  });
+  if (monto) monto.addEventListener('input', recalcularGalones);
+  galones.addEventListener('input', calcularKm);
+  if (autonomia) autonomia.addEventListener('input', calcularKm);
+  if (vehiculo) {
+    vehiculo.addEventListener('change', function () {
+      var opcion = vehiculo.options[vehiculo.selectedIndex];
+      var r = opcion ? opcion.dataset.rendimiento : '';
+      if (tipo.value === 'combustible' && r && autonomia) {
+        autonomia.value = parseFloat(r).toFixed(2);
+        calcularKm();
+      }
+    });
+  }
+
+  alternar();
+  if (autonomia && !autonomia.value && defecto > 0) {
+    autonomia.value = defecto.toFixed(2);
+  }
+  calcularKm();
+})();
+</script>
+{% endblock %}

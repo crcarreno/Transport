@@ -1,0 +1,383 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import numero %}
+
+{% block title %}Reportes{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <div>
+    <h1 class="h3 mb-1">Reportes</h1>
+    <p class="text-secondary mb-0">Resumen por empresa, ruta y mes.</p>
+  </div>
+  <a class="btn btn-outline-secondary" href="{{ url_for('balances.index') }}">
+    <i class="bi bi-bar-chart-line me-1"></i> Ver balances
+  </a>
+</div>
+
+<div class="panel mb-3">
+  <div class="panel-body">
+    <form class="row g-2 align-items-end" method="get" action="{{ url_for('reportes.index') }}">
+      <div class="col-6 col-lg-3">
+        <label class="form-label" for="desde">Desde</label>
+        <input class="form-control" type="date" id="desde" name="desde" value="{{ desde|fecha_input }}">
+      </div>
+      <div class="col-6 col-lg-3">
+        <label class="form-label" for="hasta">Hasta</label>
+        <input class="form-control" type="date" id="hasta" name="hasta" value="{{ hasta|fecha_input }}">
+      </div>
+      <div class="col-sm-6 col-lg-3 d-flex gap-2">
+        <button class="btn btn-primary flex-fill" type="submit"><i class="bi bi-funnel me-1"></i> Generar</button>
+        <a class="btn btn-outline-secondary" href="{{ url_for('reportes.index') }}">Limpiar</a>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-6 col-lg-2">
+    <div class="card kpi-card kpi-ingresos">
+      <div class="card-body">
+        <div>
+          <div class="kpi-label">Ingresos</div>
+          <div class="kpi-value">{{ resumen.ingresos|money }}</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-2">
+    <div class="card kpi-card kpi-gastos">
+      <div class="card-body">
+        <div>
+          <div class="kpi-label">Gastos</div>
+          <div class="kpi-value">{{ resumen.gastos|money }}</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-2">
+    <div class="card kpi-card kpi-utilidad">
+      <div class="card-body">
+        <div>
+          <div class="kpi-label">Utilidad</div>
+          <div class="kpi-value {{ 'text-money-neg' if resumen.utilidad < 0 else 'text-money-pos' }}">{{ resumen.utilidad|money }}</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-2">
+    <div class="card kpi-card kpi-cxc">
+      <div class="card-body">
+        <div>
+          <div class="kpi-label">CxC</div>
+          <div class="kpi-value">{{ resumen.cxc|money }}</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-2">
+    <div class="card kpi-card kpi-cxp">
+      <div class="card-body">
+        <div>
+          <div class="kpi-label">CxP</div>
+          <div class="kpi-value">{{ resumen.cxp|money }}</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-2">
+    <div class="card kpi-card">
+      <div class="card-body">
+        <div>
+          <div class="kpi-label">Viajes</div>
+          <div class="kpi-value">{{ resumen.viajes }}</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="panel mb-4">
+  <div class="panel-header"><h2 class="panel-title">Resumen por empresa</h2></div>
+  <div class="table-responsive">
+    <table class="table table-app">
+      <thead>
+        <tr>
+          <th>Empresa</th>
+          <th class="text-end">Viajes</th>
+          <th class="text-end">Facturado</th>
+          <th class="text-end">Cobrado</th>
+          <th class="text-end">Pendiente</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in por_empresa %}
+        <tr>
+          <td class="fw-semibold">{{ item.empresa }}</td>
+          <td class="text-end">{{ item.viajes }}</td>
+          <td class="text-end money">{{ item.facturado|money }}</td>
+          <td class="text-end money">{{ item.cobrado|money }}</td>
+          <td class="text-end money">{{ item.pendiente|money }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="text-center text-secondary py-4">Sin movimientos en el período.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="panel mb-4">
+  <div class="panel-header"><h2 class="panel-title">Resumen por ruta</h2></div>
+  <div class="table-responsive">
+    <table class="table table-app">
+      <thead>
+        <tr>
+          <th>Ruta</th>
+          <th class="text-end">Viajes</th>
+          <th class="text-end">Ingresos</th>
+          <th class="text-end">Costos</th>
+          <th class="text-end">Utilidad</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in por_ruta %}
+        <tr>
+          <td class="fw-semibold">{{ item.ruta }}</td>
+          <td class="text-end">{{ item.viajes }}</td>
+          <td class="text-end money">{{ item.ingresos|money }}</td>
+          <td class="text-end money">{{ item.costos|money }}</td>
+          <td class="text-end money {{ 'text-money-neg' if item.utilidad < 0 else 'text-money-pos' }}">{{ item.utilidad|money }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="text-center text-secondary py-4">Sin viajes en el período.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-header"><h2 class="panel-title">Resumen por mes</h2></div>
+  <div class="table-responsive">
+    <table class="table table-app">
+      <thead>
+        <tr>
+          <th>Mes</th>
+          <th class="text-end">Ingresos</th>
+          <th class="text-end">Gastos</th>
+          <th class="text-end">Utilidad</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in por_mes %}
+        <tr>
+          <td class="fw-semibold">{{ item.label }}</td>
+          <td class="text-end money">{{ item.ingresos|money }}</td>
+          <td class="text-end money">{{ item.gastos|money }}</td>
+          <td class="text-end money {{ 'text-money-neg' if item.utilidad < 0 else 'text-money-pos' }}">{{ item.utilidad|money }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="4" class="text-center text-secondary py-4">Sin datos en el período.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="panel mb-4">
+  <div class="panel-header">
+    <h2 class="panel-title">Combustible estimado por ruta</h2>
+    <span class="text-secondary small">{{ combustible.desde|fecha }} — {{ combustible.hasta|fecha }}</span>
+  </div>
+  <div class="panel-body">
+    <div class="row g-3">
+      <div class="col-6 col-md-4 col-xl-3">
+        <div class="card h-100">
+          <div class="card-body">
+            <div class="kpi-label">Compras</div>
+            <div class="kpi-value fs-5">{{ combustible.total_costo|money }}</div>
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-md-4 col-xl-3">
+        <div class="card h-100">
+          <div class="card-body">
+            <div class="kpi-label">Galones</div>
+            <div class="kpi-value fs-5">{{ numero(combustible.total_galones, 2) }}</div>
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-md-4 col-xl-3">
+        <div class="card h-100">
+          <div class="card-body">
+            <div class="kpi-label">Precio / galón</div>
+            <div class="kpi-value fs-5">{{ combustible.precio_galon|money }}</div>
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-md-4 col-xl-3">
+        <div class="card h-100">
+          <div class="card-body">
+            <div class="kpi-label">Rendimiento (km/gal)</div>
+            <div class="kpi-value fs-5">{{ numero(combustible.rendimiento.rendimiento, 2) }}</div>
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-md-4 col-xl-3">
+        <div class="card h-100">
+          <div class="card-body">
+            <div class="kpi-label">Km reales</div>
+            <div class="kpi-value fs-5">{{ numero(combustible.total_km_real, 1) }}</div>
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-md-4 col-xl-3">
+        <div class="card h-100">
+          <div class="card-body">
+            <div class="kpi-label">Km estimados</div>
+            <div class="kpi-value fs-5">{{ numero(combustible.total_km_est, 1) }}</div>
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-md-4 col-xl-3">
+        <div class="card h-100">
+          <div class="card-body">
+            <div class="kpi-label">Cargas sin dato</div>
+            <div class="kpi-value fs-5">{{ combustible.rendimiento.sin_dato }}</div>
+            <div class="kpi-sub">{{ combustible.rendimiento.cargas }} carga(s) en el período</div>
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-md-4 col-xl-3">
+        <div class="card h-100">
+          <div class="card-body">
+            <div class="kpi-label">Costo asignado / no asignado</div>
+            <div class="kpi-value fs-5">{{ combustible.costo_asignado|money }}</div>
+            <div class="kpi-sub">No asignado: {{ combustible.no_asignado|money }}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    {% if combustible.alertas %}
+    <div class="alert alert-warning mt-3 mb-0" role="alert">
+      <div class="fw-semibold mb-1"><i class="bi bi-exclamation-triangle me-1"></i> Alertas de combustible</div>
+      <ul class="mb-0 ps-3">
+        {% for alerta in combustible.alertas %}
+        <li>{{ alerta }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="panel mb-4">
+  <div class="panel-header"><h2 class="panel-title">Combustible por ruta</h2></div>
+  <div class="table-responsive">
+    <table class="table table-app">
+      <thead>
+        <tr>
+          <th>Ruta</th>
+          <th class="text-end">Viajes</th>
+          <th class="text-end">Tarifa</th>
+          <th class="text-end">Peso</th>
+          <th class="text-end">Galones est.</th>
+          <th class="text-end">Km est.</th>
+          <th class="text-end">Costo est.</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in combustible.por_ruta %}
+        <tr>
+          <td class="fw-semibold">{{ item.ruta }}</td>
+          <td class="text-end">{{ item.viajes }}</td>
+          <td class="text-end money">{{ item.tarifa|money }}</td>
+          <td class="text-end">{{ numero(item.peso * 100, 1) }} %</td>
+          <td class="text-end">{{ numero(item.galones_est, 2) }}</td>
+          <td class="text-end">{{ numero(item.km_est, 1) }}</td>
+          <td class="text-end money">{{ item.costo_est|money }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="text-center text-secondary py-4">Sin rutas con combustible estimado en el período.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="panel mb-4">
+  <div class="panel-header"><h2 class="panel-title">Combustible por mes</h2></div>
+  <div class="table-responsive">
+    <table class="table table-app">
+      <thead>
+        <tr>
+          <th>Mes</th>
+          <th class="text-end">Compras</th>
+          <th class="text-end">Galones</th>
+          <th class="text-end">Precio/galón</th>
+          <th class="text-end">Km real</th>
+          <th class="text-end">Km est.</th>
+          <th>Fuente</th>
+          <th class="text-end">Rendimiento</th>
+          <th class="text-end">Viajes</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in combustible.por_mes %}
+        <tr>
+          <td class="fw-semibold">{{ item.label }}</td>
+          <td class="text-end money">{{ item.total_costo|money }}</td>
+          <td class="text-end">{{ numero(item.galones, 2) }}</td>
+          <td class="text-end money">{{ item.precio_galon|money }}</td>
+          <td class="text-end">{{ numero(item.km_real, 1) }}</td>
+          <td class="text-end">{{ numero(item.total_km, 1) }}</td>
+          <td><span class="badge text-bg-light border text-capitalize">{{ item.fuente_km }}</span></td>
+          <td class="text-end">{{ numero(item.rendimiento, 2) }}</td>
+          <td class="text-end">{{ item.viajes }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="9" class="text-center text-secondary py-4">Sin datos mensuales de combustible.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-header"><h2 class="panel-title">Cargas de combustible</h2></div>
+  <div class="table-responsive">
+    <table class="table table-app">
+      <thead>
+        <tr>
+          <th>Fecha</th>
+          <th>Comprobante</th>
+          <th>Camión</th>
+          <th class="text-end">Galones</th>
+          <th class="text-end">Odómetro</th>
+          <th class="text-end">Km</th>
+          <th class="text-end">Km/gal</th>
+          <th class="text-end">Monto</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in combustible.cargas %}
+        {% set carga = row.gasto %}
+        <tr>
+          <td class="text-nowrap">{{ carga.fecha|fecha }}</td>
+          <td>{{ carga.comprobante or '—' }}</td>
+          <td>{{ carga.vehiculo.placa if carga.vehiculo else '—' }}</td>
+          <td class="text-end">{{ numero(carga.galones, 2) }}</td>
+          <td class="text-end">{{ numero(carga.odometro, 2) }}</td>
+          <td class="text-end">{{ numero(row.km, 1) }}</td>
+          <td class="text-end">{{ numero(row.rendimiento, 2) }}</td>
+          <td class="text-end money">{{ carga.monto|money }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8" class="text-center text-secondary py-4">Sin cargas de combustible en el período.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

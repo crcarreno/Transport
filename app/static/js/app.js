@@ -1,0 +1,450 @@
+/* ============================================================
+   Transporte · Contabilidad
+   Helpers de UI: sidebar, autocompletado de rutas, tarifa y
+   resumen calculado del formulario de viaje.
+   ============================================================ */
+(function () {
+  'use strict';
+
+  document.addEventListener('DOMContentLoaded', function () {
+    initSidebar();
+    initTarifaForm();
+    initViajeForm();
+    initPeriodoBalances();
+    initDateDefaults();
+  });
+
+  /* ---------------- Sidebar móvil ---------------- */
+  function initSidebar() {
+    var toggle = document.getElementById('sidebarToggle');
+    var backdrop = document.getElementById('sidebarBackdrop');
+    if (!toggle) return;
+
+    toggle.addEventListener('click', function () {
+      document.body.classList.toggle('sidebar-open');
+    });
+    if (backdrop) {
+      backdrop.addEventListener('click', function () {
+        document.body.classList.remove('sidebar-open');
+      });
+    }
+    document.querySelectorAll('#sidebar .nav-link').forEach(function (link) {
+      link.addEventListener('click', function () {
+        if (window.innerWidth < 992) {
+          document.body.classList.remove('sidebar-open');
+        }
+      });
+    });
+  }
+
+  /* ---------------- Fechas por defecto ---------------- */
+  function initDateDefaults() {
+    var today = new Date().toISOString().slice(0, 10);
+    document.querySelectorAll('input[type="date"][data-default-today]').forEach(function (input) {
+      if (!input.value) input.value = today;
+    });
+  }
+
+  /* ---------------- Helpers ---------------- */
+  function debounce(fn, wait) {
+    var timer = null;
+    return function () {
+      var args = arguments;
+      clearTimeout(timer);
+      timer = setTimeout(function () {
+        fn.apply(null, args);
+      }, wait);
+    };
+  }
+
+  function parseNumber(value) {
+    if (value === null || value === undefined) return 0;
+    var text = String(value).trim().replace(/\s/g, '').replace('$', '');
+    if (!text) return 0;
+    // Acepta tanto 1.234,56 como 1234.56
+    if (text.indexOf(',') !== -1 && text.indexOf('.') !== -1) {
+      if (text.lastIndexOf(',') > text.lastIndexOf('.')) {
+        text = text.replace(/\./g, '').replace(',', '.');
+      } else {
+        text = text.replace(/,/g, '');
+      }
+    } else if (text.indexOf(',') !== -1) {
+      text = text.replace(',', '.');
+    }
+    var number = parseFloat(text);
+    return isNaN(number) ? 0 : number;
+  }
+
+  function formatMoney(value) {
+    var number = Number(value) || 0;
+    return '$' + new Intl.NumberFormat('es-ES', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2
+    }).format(number);
+  }
+
+  /* ---------------- Tarifas: selects en cascada por empresa ---------------- */
+  function initTarifaForm() {
+    var form = document.querySelector('form[data-empresa-select]');
+    if (!form || form.dataset.cascadaInit === '1') return;
+    form.dataset.cascadaInit = '1';
+
+    var empresa = document.getElementById(form.dataset.empresaSelect);
+    var rutaSelect = document.getElementById(form.dataset.rutaSelect);
+    var categoriaSelect = document.getElementById(form.dataset.categoriaSelect);
+    if (!empresa || !rutaSelect || !categoriaSelect) return;
+
+    var rutasUrl = form.dataset.rutasUrl || '/api/rutas';
+    var categoriasUrl = form.dataset.categoriasUrl || '/api/categorias';
+    var selectedRuta = form.dataset.selectedRuta || '';
+    var selectedCategoria = form.dataset.selectedCategoria || '';
+
+    function setPlaceholder(select, text) {
+      select.innerHTML = '';
+      var option = document.createElement('option');
+      option.value = '';
+      option.textContent = text;
+      select.appendChild(option);
+    }
+
+    function fillRutas(items, selected) {
+      rutaSelect.innerHTML = '';
+      var placeholder = document.createElement('option');
+      placeholder.value = '';
+      placeholder.textContent = 'Seleccione una ruta';
+      rutaSelect.appendChild(placeholder);
+
+      (items || []).forEach(function (item) {
+        var option = document.createElement('option');
+        option.value = item.id;
+        option.textContent = item.nombre + (item.codigo ? ' · ' + item.codigo : '');
+        rutaSelect.appendChild(option);
+      });
+      if (selected) rutaSelect.value = String(selected);
+    }
+
+    function fillCategorias(items, selected) {
+      categoriaSelect.innerHTML = '';
+      var placeholder = document.createElement('option');
+      placeholder.value = '';
+      placeholder.textContent = 'Seleccione una categoría';
+      categoriaSelect.appendChild(placeholder);
+
+      (items || []).forEach(function (item) {
+        var option = document.createElement('option');
+        option.value = item.id;
+        option.textContent = item.codigo + (item.descripcion ? ' - ' + item.descripcion : '');
+        categoriaSelect.appendChild(option);
+      });
+      if (selected) categoriaSelect.value = String(selected);
+    }
+
+    function fetchCatalogos(url) {
+      return fetch(url.toString(), { headers: { 'Accept': 'application/json' } })
+        .then(function (response) { return response.ok ? response.json() : []; })
+        .catch(function () { return []; });
+    }
+
+    function cargar(selRuta, selCategoria) {
+      if (!empresa.value) {
+        setPlaceholder(rutaSelect, 'Seleccione una empresa primero');
+        setPlaceholder(categoriaSelect, 'Seleccione una empresa primero');
+        return;
+      }
+
+      var rutasUrlObj = new URL(rutasUrl, window.location.origin);
+      rutasUrlObj.searchParams.set('empresa_id', empresa.value);
+      var categoriasUrlObj = new URL(categoriasUrl, window.location.origin);
+      categoriasUrlObj.searchParams.set('empresa_id', empresa.value);
+
+      fetchCatalogos(rutasUrlObj).then(function (items) {
+        fillRutas(items, selRuta);
+      });
+      fetchCatalogos(categoriasUrlObj).then(function (items) {
+        fillCategorias(items, selCategoria);
+      });
+    }
+
+    empresa.addEventListener('change', function () {
+      selectedRuta = '';
+      selectedCategoria = '';
+      cargar('', '');
+    });
+
+    cargar(selectedRuta, selectedCategoria);
+  }
+
+  /* ---------------- Formulario de viaje ---------------- */
+  function initViajeForm() {
+    var form = document.getElementById('viajeForm');
+    if (!form) return;
+
+    var empresa = document.getElementById('empresa_id');
+    var rutaBuscar = document.getElementById('ruta_buscar');
+    var rutaId = document.getElementById('ruta_id');
+    var resultados = document.getElementById('ruta_resultados');
+    var categoria = document.getElementById('categoria_id');
+    var tarifa = document.getElementById('tarifa');
+    var destino = document.getElementById('destino_texto');
+    var rutasUrl = form.dataset.rutasUrl || '/api/rutas';
+    var tarifaUrl = form.dataset.tarifaUrl || '/api/tarifa';
+    var categoriasUrl = form.dataset.categoriasUrl || '/api/categorias';
+    var selectedCategoria = form.dataset.selectedCategoria || '';
+    var lastEmpresa = empresa ? empresa.value : '';
+    var activeIndex = -1;
+    var currentItems = [];
+
+    if (!empresa || !rutaBuscar || !rutaId || !resultados) return;
+
+    function clearResults() {
+      resultados.innerHTML = '';
+      resultados.classList.remove('show');
+      activeIndex = -1;
+      currentItems = [];
+    }
+
+    function renderResults(items) {
+      currentItems = items || [];
+      resultados.innerHTML = '';
+      activeIndex = -1;
+
+      if (!currentItems.length) {
+        resultados.innerHTML = '<div class="autocomplete-empty">Sin rutas con tarifa para esta empresa.</div>';
+        resultados.classList.add('show');
+        return;
+      }
+
+      currentItems.forEach(function (item, index) {
+        var div = document.createElement('div');
+        div.className = 'autocomplete-item';
+        div.setAttribute('role', 'option');
+        div.dataset.index = String(index);
+
+        var valor = item.valor !== null && item.valor !== undefined
+          ? formatMoney(item.valor)
+          : 'sin tarifa';
+        var meta = [item.codigo, item.tipo_ruta, valor].filter(Boolean).join(' · ');
+
+        div.innerHTML =
+          '<div class="ruta-name">' + escapeHtml(item.nombre || '') + '</div>' +
+          '<div class="ruta-meta">' + escapeHtml(meta) + '</div>';
+
+        div.addEventListener('mousedown', function (event) {
+          event.preventDefault();
+          seleccionarRuta(item);
+        });
+        resultados.appendChild(div);
+      });
+
+      resultados.classList.add('show');
+    }
+
+    function seleccionarRuta(item) {
+      rutaId.value = item.id;
+      rutaBuscar.value = item.nombre || '';
+      if (destino && !destino.value && (item.descripcion || item.nombre)) {
+        destino.value = item.descripcion || item.nombre;
+      }
+      clearResults();
+      actualizarTarifa();
+      recalcular();
+    }
+
+    function buscarRutas() {
+      if (!empresa.value) {
+        clearResults();
+        return;
+      }
+      var url = new URL(rutasUrl, window.location.origin);
+      url.searchParams.set('empresa_id', empresa.value);
+      var q = rutaBuscar.value.trim();
+      if (q) url.searchParams.set('q', q);
+
+      fetch(url.toString(), { headers: { 'Accept': 'application/json' } })
+        .then(function (response) { return response.ok ? response.json() : []; })
+        .then(renderResults)
+        .catch(function () { clearResults(); });
+    }
+
+    function actualizarTarifa() {
+      if (!empresa.value || !rutaId.value || !categoria || !categoria.value || !tarifa) {
+        return;
+      }
+      var url = new URL(tarifaUrl, window.location.origin);
+      url.searchParams.set('empresa_id', empresa.value);
+      url.searchParams.set('ruta_id', rutaId.value);
+      url.searchParams.set('categoria_id', categoria.value);
+
+      fetch(url.toString(), { headers: { 'Accept': 'application/json' } })
+        .then(function (response) { return response.ok ? response.json() : null; })
+        .then(function (data) {
+          if (data && data.valor !== null && data.valor !== undefined) {
+            tarifa.value = Number(data.valor).toFixed(2);
+            recalcular();
+          }
+        })
+        .catch(function () { /* silencioso: la tarifa sigue siendo editable */ });
+    }
+
+    function fillCategorias(items, selected) {
+      if (!categoria) return;
+      categoria.innerHTML = '';
+      var placeholder = document.createElement('option');
+      placeholder.value = '';
+      placeholder.textContent = 'Sin categoría';
+      categoria.appendChild(placeholder);
+
+      (items || []).forEach(function (item) {
+        var option = document.createElement('option');
+        option.value = item.id;
+        option.textContent = item.codigo + (item.descripcion ? ' - ' + item.descripcion : '');
+        categoria.appendChild(option);
+      });
+      if (selected) categoria.value = String(selected);
+    }
+
+    function cargarCategorias(selected) {
+      if (!categoria) return;
+      if (!empresa.value) {
+        fillCategorias([], '');
+        return;
+      }
+      var url = new URL(categoriasUrl, window.location.origin);
+      url.searchParams.set('empresa_id', empresa.value);
+
+      fetch(url.toString(), { headers: { 'Accept': 'application/json' } })
+        .then(function (response) { return response.ok ? response.json() : []; })
+        .then(function (items) { fillCategorias(items, selected); })
+        .catch(function () { fillCategorias([], ''); });
+    }
+
+    function recalcular() {
+      var totalTarifa = parseNumber(tarifa ? tarifa.value : 0);
+      var pctChofer = parseNumber(document.getElementById('pct_chofer').value);
+      var pctCia = parseNumber(document.getElementById('pct_cia').value);
+      var valorChofer = totalTarifa * pctChofer / 100;
+
+      var costos = ['peaje', 'viatico', 'otros_gastos', 'estiva_chofer', 'estiba_ayudante']
+        .reduce(function (total, id) {
+          var el = document.getElementById(id);
+          return total + parseNumber(el ? el.value : 0);
+        }, valorChofer);
+
+      var utilidad = totalTarifa - costos;
+
+      setText('calc_tarifa', formatMoney(totalTarifa));
+      setText('calc_valor_chofer', formatMoney(valorChofer));
+      setText('calc_costos', formatMoney(costos));
+      setText('calc_utilidad', formatMoney(utilidad));
+      var utilidadEl = document.getElementById('calc_utilidad');
+      if (utilidadEl) {
+        utilidadEl.classList.toggle('text-money-neg', utilidad < 0);
+        utilidadEl.classList.toggle('text-money-pos', utilidad >= 0);
+      }
+      if (pctCia || pctChofer) {
+        setText('calc_pct_cia', pctCia ? pctCia + ' %' : '—');
+      }
+    }
+
+    function setText(id, text) {
+      var el = document.getElementById(id);
+      if (el) el.textContent = text;
+    }
+
+    var buscarRutasDebounced = debounce(buscarRutas, 250);
+    rutaBuscar.addEventListener('input', function () {
+      rutaId.value = '';
+      buscarRutasDebounced();
+    });
+    rutaBuscar.addEventListener('focus', function () {
+      if (empresa.value) buscarRutas();
+    });
+    rutaBuscar.addEventListener('keydown', function (event) {
+      var items = resultados.querySelectorAll('.autocomplete-item');
+      if (!items.length) return;
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        activeIndex = (activeIndex + 1) % items.length;
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        activeIndex = (activeIndex - 1 + items.length) % items.length;
+      } else if (event.key === 'Enter') {
+        if (activeIndex >= 0) {
+          event.preventDefault();
+          seleccionarRuta(currentItems[activeIndex]);
+        }
+        return;
+      } else if (event.key === 'Escape') {
+        clearResults();
+        return;
+      } else {
+        return;
+      }
+      items.forEach(function (item, index) {
+        item.classList.toggle('active', index === activeIndex);
+      });
+    });
+
+    empresa.addEventListener('change', function () {
+      var cambioEmpresa = empresa.value !== lastEmpresa;
+      lastEmpresa = empresa.value;
+
+      if (cambioEmpresa) {
+        rutaId.value = '';
+        rutaBuscar.value = '';
+        clearResults();
+        if (tarifa) tarifa.value = '';
+      }
+
+      cargarCategorias('');
+      recalcular();
+      if (empresa.value) buscarRutas();
+    });
+
+    if (categoria) {
+      categoria.addEventListener('change', function () {
+        actualizarTarifa();
+        recalcular();
+      });
+    }
+
+    document.addEventListener('click', function (event) {
+      if (!resultados.contains(event.target) && event.target !== rutaBuscar) {
+        clearResults();
+      }
+    });
+
+    ['tarifa', 'pct_chofer', 'pct_cia', 'peaje', 'viatico',
+      'otros_gastos', 'estiva_chofer', 'estiba_ayudante'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.addEventListener('input', recalcular);
+    });
+
+    cargarCategorias(selectedCategoria);
+    recalcular();
+  }
+
+  function escapeHtml(text) {
+    var div = document.createElement('div');
+    div.textContent = text === null || text === undefined ? '' : String(text);
+    return div.innerHTML;
+  }
+
+  /* ---------------- Balances: campos según período ---------------- */
+  function initPeriodoBalances() {
+    var select = document.getElementById('periodo');
+    if (!select) return;
+
+    function apply() {
+      var value = select.value;
+      document.querySelectorAll('[data-periodo-field]').forEach(function (field) {
+        var fields = field.dataset.periodoField.split(',');
+        var visible = fields.indexOf(value) !== -1;
+        field.classList.toggle('d-none', !visible);
+      });
+    }
+
+    select.addEventListener('change', apply);
+    apply();
+  }
+})();

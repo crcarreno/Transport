@@ -1,0 +1,50 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import field, textarea, select_simple, checkbox %}
+
+{% set editing = empresa.id is not none %}
+{% block title %}{{ 'Editar' if editing else 'Nueva' }} empresa{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <div>
+    <h1 class="h3 mb-1">{{ 'Editar empresa' if editing else 'Nueva empresa' }}</h1>
+    <p class="text-secondary mb-0">Datos comerciales, condiciones de pago y estado.</p>
+  </div>
+  <a class="btn btn-outline-secondary" href="{{ url_for('catalogos.empresas') }}">
+    <i class="bi bi-arrow-left me-1"></i> Volver
+  </a>
+</div>
+
+<form method="post" class="panel">
+  <div class="panel-body">
+    <div class="row g-3">
+      {{ field('nombre', 'Nombre', empresa.nombre, required=True, col='col-md-8', placeholder='Nombre de la empresa') }}
+      {{ select_simple('tipo', 'Tipo', tipos, empresa.tipo, required=True, col='col-md-4') }}
+      {{ field('ruc', 'RUC', empresa.ruc, col='col-md-4') }}
+      {{ field('contacto', 'Contacto', empresa.contacto, col='col-md-4') }}
+      {{ field('telefono', 'Teléfono', empresa.telefono, col='col-md-4') }}
+      {{ field('email', 'Email', empresa.email, type='email', col='col-md-6') }}
+      {{ field('direccion', 'Dirección', empresa.direccion, col='col-md-6') }}
+      {{ textarea('notas', 'Notas', empresa.notas, rows=2) }}
+
+      <div class="col-12"><hr class="my-1"></div>
+
+      {{ field('retencion_pct', 'Retención (%)', empresa.retencion_pct if empresa.retencion_pct is not none else '1.00', type='number', step='0.01', col='col-6 col-md-3') }}
+      {{ field('comision_pct', 'Comisión (%)', empresa.comision_pct if empresa.comision_pct is not none else '0.00', type='number', step='0.01', col='col-6 col-md-3') }}
+      {{ select_simple('ciclo_pago', 'Ciclo de pago', ciclos, empresa.ciclo_pago, required=True, col='col-12 col-md-6') }}
+
+      {{ field('dias_credito', 'Días de crédito', empresa.dias_credito if empresa.dias_credito is not none else 0, type='number', min_value=0, col='col-6 col-md-4') }}
+      {{ field('dias_de_pago', 'Días de pago', empresa.dias_de_pago, col='col-6 col-md-4', help='Ej: 15,30 o viernes') }}
+      {{ field('dia_corte', 'Día de corte', empresa.dia_corte, type='number', min_value=1, col='col-6 col-md-4', help='1 a 31 (opcional)') }}
+
+      {{ checkbox('activo', 'Empresa activa', empresa.activo) }}
+    </div>
+  </div>
+  <div class="panel-header border-top border-bottom-0 justify-content-end">
+    <a class="btn btn-outline-secondary" href="{{ url_for('catalogos.empresas') }}">Cancelar</a>
+    <button class="btn btn-primary" type="submit">
+      <i class="bi bi-check2 me-1"></i> {{ 'Guardar cambios' if editing else 'Crear empresa' }}
+    </button>
+  </div>
+</form>
+{% endblock %}

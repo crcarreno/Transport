@@ -1,0 +1,52 @@
+{% extends 'base.html' %}
+
+{% block title %}Parámetros{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <div>
+    <h1 class="h3 mb-1">Parámetros</h1>
+    <p class="text-secondary mb-0">Configuración general del sistema.</p>
+  </div>
+  <a class="btn btn-primary" href="{{ url_for('catalogos.parametro_nuevo') }}">
+    <i class="bi bi-plus-lg me-1"></i> Nuevo parámetro
+  </a>
+</div>
+
+<div class="panel">
+  <div class="table-responsive">
+    <table class="table table-app">
+      <thead>
+        <tr>
+          <th>Clave</th>
+          <th>Valor</th>
+          <th>Descripción</th>
+          <th class="acciones">Acciones</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in items %}
+        <tr>
+          <td class="fw-semibold"><code>{{ item.clave }}</code></td>
+          <td>{{ item.valor or '—' }}</td>
+          <td>{{ item.descripcion or '—' }}</td>
+          <td class="acciones">
+            <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('catalogos.parametro_editar', id=item.id) }}">
+              <i class="bi bi-pencil"></i>
+            </a>
+            <form class="d-inline" method="post" action="{{ url_for('catalogos.parametro_eliminar', id=item.id) }}">
+              <button class="btn btn-sm btn-outline-danger" type="submit"
+                      onclick="return confirm('¿Eliminar el parámetro {{ item.clave }}?');">
+                <i class="bi bi-trash"></i>
+              </button>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="4" class="text-center text-secondary py-4">Sin parámetros registrados.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

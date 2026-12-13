@@ -1,0 +1,160 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import badge_estado %}
+
+{% block title %}Sueldos{% endblock %}
+
+{% set meses = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+                'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'] %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <div>
+    <h1 class="h3 mb-1">Sueldos</h1>
+    <p class="text-secondary mb-0">Liquidaciones quincenales de choferes.</p>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    <a class="btn btn-primary" href="{{ url_for('sueldos.generar', return_to=return_to) }}">
+      <i class="bi bi-calculator me-1"></i> Generar liquidación
+    </a>
+    <a class="btn btn-outline-secondary" href="{{ url_for('sueldos.prestamos', return_to=return_to) }}">
+      <i class="bi bi-bank me-1"></i> Préstamos
+    </a>
+    <a class="btn btn-outline-secondary" href="{{ url_for('sueldos.adelantos', return_to=return_to) }}">
+      <i class="bi bi-cash-stack me-1"></i> Adelantos
+    </a>
+  </div>
+</div>
+
+<div class="panel mb-3">
+  <div class="panel-body">
+    <form class="row g-2 align-items-end" method="get" action="{{ url_for('sueldos.index') }}">
+      <div class="col-6 col-lg-2">
+        <label class="form-label" for="anio">Año</label>
+        <input class="form-control" type="number" id="anio" name="anio"
+               min="2000" max="2100" placeholder="Todos"
+               value="{{ anio if anio is not none else '' }}">
+      </div>
+      <div class="col-6 col-lg-3">
+        <label class="form-label" for="mes">Mes</label>
+        <select class="form-select" id="mes" name="mes">
+          <option value="">Todos</option>
+          {% for nombre in meses %}
+          <option value="{{ loop.index }}" {% if mes == loop.index %}selected{% endif %}>{{ nombre }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-sm-6 col-lg-4">
+        <label class="form-label" for="chofer_id">Chofer</label>
+        <select class="form-select" id="chofer_id" name="chofer_id">
+          <option value="">Todos</option>
+          {% for chofer in choferes %}
+          <option value="{{ chofer.id }}" {% if chofer_id == chofer.id %}selected{% endif %}>{{ chofer.nombre }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-sm-6 col-lg-3 d-flex gap-2 align-items-center">
+        <div class="form-check me-2">
+          <input class="form-check-input" type="checkbox" id="incluir_anuladas"
+                 name="incluir_anuladas" value="1" {% if incluir_anuladas %}checked{% endif %}>
+          <label class="form-check-label small" for="incluir_anuladas">Incluir anuladas</label>
+        </div>
+        <button class="btn btn-outline-primary flex-fill" type="submit">
+          <i class="bi bi-funnel me-1"></i> Filtrar
+        </button>
+        <a class="btn btn-outline-secondary" href="{{ url_for('sueldos.index') }}">Limpiar</a>
+      </div>
+    </form>
+  </div>
+</div>
+
+{% set totales = namespace(base=0, viaticos=0, estivas=0, deducciones=0, neto=0) %}
+{% for item in liquidaciones %}
+  {% set totales.base = totales.base + (item.base or 0) %}
+  {% set totales.viaticos = totales.viaticos + (item.viaticos or 0) %}
+  {% set totales.estivas = totales.estivas + (item.estivas or 0) %}
+  {% set totales.deducciones = totales.deducciones + (item.total_deducciones or 0) %}
+  {% set totales.neto = totales.neto + (item.neto or 0) %}
+{% endfor %}
+
+<div class="panel">
+  <div class="table-responsive">
+    <table class="table table-app">
+      <thead>
+        <tr>
+          <th>Chofer</th>
+          <th>Período</th>
+          <th class="text-end">Base</th>
+          <th class="text-end">Viáticos</th>
+          <th class="text-end">Estivas</th>
+          <th class="text-end">Deducciones</th>
+          <th class="text-end">Neto</th>
+          <th>Estado</th>
+          <th class="acciones">Acciones</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in liquidaciones %}
+        <tr>
+          <td>{{ item.chofer.nombre if item.chofer else '—' }}</td>
+          <td class="text-nowrap">
+            <span title="{{ meses[item.mes - 1] }}">{{ item.mes }}/{{ item.anio }}</span>
+            <span class="badge text-bg-light border">Q{{ item.quincena }}</span>
+          </td>
+          <td class="text-end money">{{ item.base|money }}</td>
+          <td class="text-end money">{{ item.viaticos|money }}</td>
+          <td class="text-end money">{{ item.estivas|money }}</td>
+          <td class="text-end money">{{ item.total_deducciones|money }}</td>
+          <td class="text-end money fw-semibold">{{ item.neto|money }}</td>
+          <td>
+            {% if item.anulada %}
+            <span class="badge text-bg-danger">Anulada</span>
+            {% else %}
+            {{ badge_estado(item.estado) }}
+            {% endif %}
+          </td>
+          <td class="acciones">
+            <a class="btn btn-sm btn-outline-primary"
+               href="{{ url_for('sueldos.detalle', id=item.id, return_to=return_to) }}"
+               title="Ver detalle">
+              <i class="bi bi-eye"></i>
+            </a>
+            <a class="btn btn-sm btn-outline-secondary"
+               href="{{ url_for('sueldos.pdf', id=item.id) }}"
+               title="Descargar PDF">
+              <i class="bi bi-file-earmark-pdf"></i>
+            </a>
+            {% if not item.anulada %}
+            <a class="btn btn-sm btn-outline-danger"
+               href="{{ url_for('sueldos.anular', id=item.id, return_to=return_to) }}"
+               title="Anular liquidación">
+              <i class="bi bi-slash-circle"></i>
+            </a>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="9" class="text-center text-secondary py-4">
+            <i class="bi bi-inbox fs-4 d-block mb-1"></i>
+            Sin liquidaciones para los filtros seleccionados.
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      {% if liquidaciones %}
+      <tfoot>
+        <tr class="table-total">
+          <td colspan="2">Totales</td>
+          <td class="text-end money">{{ totales.base|money }}</td>
+          <td class="text-end money">{{ totales.viaticos|money }}</td>
+          <td class="text-end money">{{ totales.estivas|money }}</td>
+          <td class="text-end money">{{ totales.deducciones|money }}</td>
+          <td class="text-end money">{{ totales.neto|money }}</td>
+          <td colspan="2"></td>
+        </tr>
+      </tfoot>
+      {% endif %}
+    </table>
+  </div>
+</div>
+{% endblock %}

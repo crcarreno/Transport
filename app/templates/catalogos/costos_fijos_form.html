@@ -1,0 +1,46 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import field, textarea, select_simple, checkbox %}
+
+{% set editing = costo_fijo.id is not none %}
+{% block title %}{{ 'Editar' if editing else 'Nuevo' }} costo fijo{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <div>
+    <h1 class="h3 mb-1">{{ 'Editar costo fijo' if editing else 'Nuevo costo fijo' }}</h1>
+    <p class="text-secondary mb-0">Gasto recurrente y su periodicidad.</p>
+  </div>
+  <a class="btn btn-outline-secondary" href="{{ url_for('catalogos.costos_fijos') }}">
+    <i class="bi bi-arrow-left me-1"></i> Volver
+  </a>
+</div>
+
+<form method="post" class="panel">
+  <div class="panel-body">
+    <div class="row g-3">
+      {{ field('concepto', 'Concepto', costo_fijo.concepto, required=True, col='col-md-8', placeholder='Ej: Alquiler de oficina') }}
+      {{ field('monto', 'Monto', costo_fijo.monto if costo_fijo.monto is not none else '0.00', type='number', step='0.01', min_value=0, col='col-md-4') }}
+      <div class="col-md-6">
+        <label class="form-label" for="empresa_id">Empresa</label>
+        <select class="form-select" id="empresa_id" name="empresa_id">
+          <option value="">Sin empresa</option>
+          {% for empresa in empresas %}
+          <option value="{{ empresa.id }}" {% if costo_fijo.empresa_id == empresa.id %}selected{% endif %}>{{ empresa.nombre }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {{ field('acreedor_nombre', 'Acreedor (persona)', costo_fijo.acreedor_nombre, col='col-md-6', help='Úselo si no es una empresa registrada') }}
+      {{ select_simple('periodicidad', 'Periodicidad', periodicidades, costo_fijo.periodicidad, required=True, col='col-md-6') }}
+      {{ field('dia_vencimiento', 'Día de vencimiento', costo_fijo.dia_vencimiento, type='number', min_value=1, col='col-md-6', help='1 a 31 (opcional)') }}
+      {{ checkbox('activo', 'Costo fijo activo', costo_fijo.activo) }}
+      {{ textarea('notas', 'Notas', costo_fijo.notas, rows=2) }}
+    </div>
+  </div>
+  <div class="panel-header border-top border-bottom-0 justify-content-end">
+    <a class="btn btn-outline-secondary" href="{{ url_for('catalogos.costos_fijos') }}">Cancelar</a>
+    <button class="btn btn-primary" type="submit">
+      <i class="bi bi-check2 me-1"></i> {{ 'Guardar cambios' if editing else 'Crear costo fijo' }}
+    </button>
+  </div>
+</form>
+{% endblock %}

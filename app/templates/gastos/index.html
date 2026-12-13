@@ -1,0 +1,163 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import badge_estado, numero %}
+
+{% block title %}Gastos{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <div>
+    <h1 class="h3 mb-1">Gastos</h1>
+    <p class="text-secondary mb-0">Costos operativos y su estado de pago.</p>
+  </div>
+  <a class="btn btn-primary" href="{{ url_for('gastos.nuevo', return_to=return_to) }}">
+    <i class="bi bi-plus-lg me-1"></i> Nuevo gasto
+  </a>
+</div>
+
+<div class="panel mb-3">
+  <div class="panel-body">
+    <form class="row g-2 align-items-end" method="get" action="{{ url_for('gastos.index') }}">
+      <div class="col-sm-6 col-lg-3">
+        <label class="form-label" for="tipo">Tipo</label>
+        <select class="form-select" id="tipo" name="tipo">
+          <option value="">Todos</option>
+          {% for opcion in tipos %}
+          <option value="{{ opcion }}" {% if tipo == opcion %}selected{% endif %}>{{ opcion|capitalize }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-6 col-lg-3">
+        <label class="form-label" for="desde">Desde</label>
+        <input class="form-control" type="date" id="desde" name="desde" value="{{ desde|fecha_input if desde else '' }}">
+      </div>
+      <div class="col-6 col-lg-3">
+        <label class="form-label" for="hasta">Hasta</label>
+        <input class="form-control" type="date" id="hasta" name="hasta" value="{{ hasta|fecha_input if hasta else '' }}">
+      </div>
+      <div class="col-sm-6 col-lg-3 d-flex gap-2">
+        <button class="btn btn-outline-primary flex-fill" type="submit"><i class="bi bi-funnel me-1"></i> Filtrar</button>
+        <a class="btn btn-outline-secondary" href="{{ url_for('gastos.index') }}">Limpiar</a>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="table-responsive">
+    <table class="table table-app">
+      <thead>
+        <tr>
+          <th>Fecha</th>
+          <th>Tipo</th>
+          <th>Descripción</th>
+          <th>Viaje</th>
+          <th>Proveedor</th>
+          <th>Vehículo</th>
+          <th>Comprobante</th>
+          <th class="text-end">Monto</th>
+          <th>Estado</th>
+          <th>Vence</th>
+          <th class="acciones">Acciones</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in items %}
+        <tr>
+          <td class="text-nowrap">{{ item.fecha|fecha }}</td>
+          <td><span class="badge text-bg-light border text-capitalize">{{ item.tipo }}</span></td>
+          <td class="text-truncate" style="max-width:220px">{{ item.descripcion or '—' }}</td>
+          <td>
+            {% if item.viaje %}
+            {% set viaje = item.viaje %}
+            <div class="d-flex align-items-center gap-1">
+              <a class="fw-semibold text-decoration-none" href="{{ url_for('viajes.editar', id=viaje.id, return_to=return_to) }}">#{{ viaje.id }}</a>
+              <button class="btn btn-sm btn-link p-0 lh-1" type="button" title="Ver resumen del viaje"
+                      data-bs-toggle="modal" data-bs-target="#viajeGastoModal{{ item.id }}"
+                      aria-label="Ver resumen del viaje #{{ viaje.id }}">
+                <i class="bi bi-info-circle"></i>
+              </button>
+            </div>
+            <div class="small text-secondary text-truncate" style="max-width:190px">
+              {{ viaje.ruta.nombre if viaje.ruta else (viaje.destino_texto or '—') }}
+              {% if viaje.empresa %} · {{ viaje.empresa.nombre }}{% endif %}
+            </div>
+            {% else %}
+            —
+            {% endif %}
+          </td>
+          <td>{{ item.proveedor.nombre if item.proveedor else '—' }}</td>
+          <td>{{ item.vehiculo.placa if item.vehiculo else '—' }}</td>
+          <td>{{ item.comprobante or '—' }}</td>
+          <td class="text-end money">{{ item.monto|money }}</td>
+          <td>{{ badge_estado(item.estado_pago) }}</td>
+          <td class="text-nowrap">{{ item.fecha_vencimiento|fecha }}</td>
+          <td class="acciones">
+            <a class="btn btn-sm btn-outline-primary" href="{{ url_for('gastos.detalle', id=item.id, return_to=return_to) }}" title="Ver detalle">
+              <i class="bi bi-eye"></i>
+            </a>
+            <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('gastos.editar', id=item.id, return_to=return_to) }}">
+              <i class="bi bi-pencil"></i>
+            </a>
+            <form class="d-inline" method="post" action="{{ url_for('gastos.eliminar', id=item.id) }}">
+              <input type="hidden" name="return_to" value="{{ return_to or '' }}">
+              <button class="btn btn-sm btn-outline-danger" type="submit"
+                      onclick="return confirm('¿Eliminar el gasto #{{ item.id }}?');">
+                <i class="bi bi-trash"></i>
+              </button>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="11" class="text-center text-secondary py-4">Sin gastos para los filtros seleccionados.</td></tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr class="table-total">
+          <td colspan="7">Total</td>
+          <td class="text-end money">{{ total_monto|money }}</td>
+          <td colspan="3"></td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+</div>
+
+{% for item in items %}
+{% if item.viaje %}
+{% set viaje = item.viaje %}
+<div class="modal fade" id="viajeGastoModal{{ item.id }}" tabindex="-1"
+     aria-labelledby="viajeGastoModalLabel{{ item.id }}" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="viajeGastoModalLabel{{ item.id }}">
+          Viaje #{{ viaje.id }} - {{ viaje.ruta.nombre if viaje.ruta else (viaje.destino_texto or 'Sin ruta') }}
+        </h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+      </div>
+      <div class="modal-body">
+        <dl class="row mb-0">
+          <dt class="col-sm-4">Fecha</dt><dd class="col-sm-8">{{ viaje.fecha|fecha }}</dd>
+          <dt class="col-sm-4">Empresa</dt><dd class="col-sm-8">{{ viaje.empresa.nombre if viaje.empresa else '—' }}</dd>
+          <dt class="col-sm-4">Ruta / destino</dt><dd class="col-sm-8">{{ viaje.ruta.nombre if viaje.ruta else (viaje.destino_texto or '—') }}</dd>
+          <dt class="col-sm-4">Categoría</dt><dd class="col-sm-8">{{ viaje.categoria.codigo if viaje.categoria else '—' }}</dd>
+          <dt class="col-sm-4">Chofer</dt><dd class="col-sm-8">{{ viaje.chofer.nombre if viaje.chofer else '—' }}</dd>
+          <dt class="col-sm-4">Camión</dt><dd class="col-sm-8">{{ viaje.camion.placa if viaje.camion else '—' }}</dd>
+          <dt class="col-sm-4">Tarifa</dt><dd class="col-sm-8 money">{{ viaje.tarifa|money }}</dd>
+          <dt class="col-sm-4">Estiva recuperable</dt><dd class="col-sm-8 money">{{ viaje.estiva_total|money }}</dd>
+          <dt class="col-sm-4">Estado de cobro</dt><dd class="col-sm-8">{{ badge_estado(viaje.estado_cobro) }}</dd>
+          <dt class="col-sm-4">Vencimiento</dt><dd class="col-sm-8">{{ viaje.fecha_vencimiento|fecha or '—' }}</dd>
+        </dl>
+      </div>
+      <div class="modal-footer">
+        <a class="btn btn-primary" href="{{ url_for('viajes.editar', id=viaje.id, return_to=return_to) }}">
+          <i class="bi bi-pencil me-1"></i> Editar viaje
+        </a>
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cerrar</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endfor %}
+{% endblock %}

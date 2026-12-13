@@ -1,0 +1,167 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import field, textarea %}
+
+{% set editing = viaje.id is not none %}
+{% block title %}{{ 'Editar' if editing else 'Nuevo' }} viaje{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <div>
+    <h1 class="h3 mb-1">{{ 'Editar viaje' if editing else 'Nuevo viaje' }}</h1>
+    <p class="text-secondary mb-0">Registro del servicio, ruta, tarifa y costos.</p>
+  </div>
+  <a class="btn btn-outline-secondary" href="{{ return_to or url_for('viajes.index') }}">
+    <i class="bi bi-arrow-left me-1"></i> Volver
+  </a>
+</div>
+
+{% if editing %}
+  {% if cuenta_vigente %}
+  <div class="alert alert-success d-flex flex-wrap align-items-center gap-2">
+    <i class="bi bi-check-circle"></i>
+    <span>Cuenta por cobrar vigente
+      <a href="{{ url_for('cuentas.detalle', id=cuenta_vigente.id, return_to=return_to) }}">#{{ cuenta_vigente.id }}</a>
+      ({{ cuenta_vigente.estado }}).
+    </span>
+  </div>
+  {% else %}
+  <div class="alert alert-warning d-flex flex-wrap align-items-center gap-2">
+    <i class="bi bi-exclamation-triangle"></i>
+    <span>
+      Este viaje no tiene cuenta por cobrar vigente
+      {% if cuentas_anuladas %}(tiene {{ cuentas_anuladas }} anulada{{ 's' if cuentas_anuladas != 1 else '' }}){% endif %}.
+    </span>
+    <form class="ms-auto" method="post" action="{{ url_for('viajes.generar_cuenta', id=viaje.id) }}">
+      <input type="hidden" name="return_to" value="{{ return_to or '' }}">
+      <button class="btn btn-sm btn-primary" type="submit">
+        <i class="bi bi-plus-circle me-1"></i> Generar cuenta
+      </button>
+    </form>
+  </div>
+  {% endif %}
+{% endif %}
+
+<form method="post" id="viajeForm" class="panel"
+      data-rutas-url="{{ url_for('api.rutas') }}"
+      data-tarifa-url="{{ url_for('api.tarifa') }}"
+      data-categorias-url="{{ url_for('api.categorias') }}"
+      data-selected-categoria="{{ viaje.categoria_id or '' }}">
+  <input type="hidden" name="return_to" value="{{ return_to or '' }}">
+  <div class="panel-body">
+    <h2 class="section-title mb-3">Datos del servicio</h2>
+    <div class="row g-3 mb-4">
+      <div class="col-md-3">
+        <label class="form-label" for="fecha">Fecha <span class="text-danger">*</span></label>
+        <input class="form-control" type="date" id="fecha" name="fecha" required
+               data-default-today value="{{ viaje.fecha|fecha_input if viaje.fecha else '' }}">
+      </div>
+      <div class="col-md-5">
+        <label class="form-label" for="empresa_id">Empresa <span class="text-danger">*</span></label>
+        <select class="form-select" id="empresa_id" name="empresa_id" required>
+          <option value="">Seleccione una empresa</option>
+          {% for empresa in empresas %}
+          <option value="{{ empresa.id }}" {% if viaje.empresa_id == empresa.id %}selected{% endif %}>{{ empresa.nombre }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-4">
+        <label class="form-label" for="num_guia">N° de guía</label>
+        <input class="form-control" type="text" id="num_guia" name="num_guia" value="{{ viaje.num_guia or '' }}">
+      </div>
+      <div class="col-md-4">
+        <label class="form-label" for="chofer_id">Chofer</label>
+        <select class="form-select" id="chofer_id" name="chofer_id">
+          <option value="">Sin chofer</option>
+          {% for chofer in choferes %}
+          <option value="{{ chofer.id }}" {% if viaje.chofer_id == chofer.id %}selected{% endif %}>{{ chofer.nombre }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-4">
+        <label class="form-label" for="camion_id">Camión</label>
+        <select class="form-select" id="camion_id" name="camion_id">
+          <option value="">Sin camión</option>
+          {% for camion in camiones %}
+          <option value="{{ camion.id }}" {% if viaje.camion_id == camion.id %}selected{% endif %}>{{ camion.placa }}{% if camion.marca %} · {{ camion.marca }}{% endif %}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-4">
+        <label class="form-label" for="base_origen">Base / Origen</label>
+        <input class="form-control" type="text" id="base_origen" name="base_origen" value="{{ viaje.base_origen or '' }}">
+      </div>
+    </div>
+
+    <h2 class="section-title mb-3">Ruta y tarifa</h2>
+    <div class="row g-3 mb-4">
+      <div class="col-md-8">
+        <label class="form-label" for="ruta_buscar">Ruta <span class="text-danger">*</span></label>
+        <div class="autocomplete">
+          <input class="form-control" type="text" id="ruta_buscar" name="ruta_texto"
+                 autocomplete="off" placeholder="Escriba para buscar una ruta…"
+                 value="{{ viaje.ruta.nombre if viaje.ruta else '' }}">
+          <input type="hidden" id="ruta_id" name="ruta_id" value="{{ viaje.ruta_id or '' }}">
+          <div class="autocomplete-list" id="ruta_resultados" role="listbox"></div>
+        </div>
+        <div class="form-text">
+          Las rutas se filtran según la empresa seleccionada y sus tarifas.
+          {% if editing and viaje.ruta %}<span class="badge text-bg-light border ms-1">Actual: {{ viaje.ruta.nombre }}</span>{% endif %}
+        </div>
+      </div>
+      <div class="col-md-4">
+        <label class="form-label" for="categoria_id">Categoría</label>
+        <select class="form-select" id="categoria_id" name="categoria_id">
+          <option value="">Sin categoría</option>
+          {% if viaje.empresa_id %}
+          {% for categoria in categorias if categoria.empresa_id == viaje.empresa_id %}
+          <option value="{{ categoria.id }}" {% if viaje.categoria_id == categoria.id %}selected{% endif %}>{{ categoria.codigo }}{% if categoria.descripcion %} - {{ categoria.descripcion }}{% endif %}</option>
+          {% endfor %}
+          {% endif %}
+        </select>
+      </div>
+      <div class="col-md-4">
+        <label class="form-label" for="destino_texto">Destino (texto)</label>
+        <input class="form-control" type="text" id="destino_texto" name="destino_texto" value="{{ viaje.destino_texto or '' }}">
+      </div>
+      <div class="col-md-4">
+        <label class="form-label" for="tarifa">Tarifa <span class="text-danger">*</span></label>
+        <input class="form-control text-end" type="number" step="0.01" min="0" id="tarifa" name="tarifa"
+               value="{{ viaje.tarifa if viaje.tarifa is not none else '' }}" required>
+        <div class="form-text">Se completa automáticamente según ruta y categoría; puede editarla.</div>
+      </div>
+      <div class="col-md-4">
+        <label class="form-label" for="pct_chofer">% Chofer</label>
+        <input class="form-control text-end" type="number" step="0.01" min="0" id="pct_chofer" name="pct_chofer"
+               value="{{ viaje.pct_chofer if viaje.pct_chofer is not none else '' }}">
+        <div class="form-text">Vacío = % del chofer configurado.</div>
+      </div>
+    </div>
+
+    <h2 class="section-title mb-3">Costos del viaje</h2>
+    <div class="row g-3 mb-4">
+      {{ field('peaje', 'Peaje', viaje.peaje if viaje.peaje is not none else '0.00', type='number', step='0.01', min_value=0, col='col-6 col-md-2') }}
+      {{ field('viatico', 'Viático', viaje.viatico if viaje.viatico is not none else '0.00', type='number', step='0.01', min_value=0, col='col-6 col-md-2') }}
+      {{ field('otros_gastos', 'Otros gastos', viaje.otros_gastos if viaje.otros_gastos is not none else '0.00', type='number', step='0.01', min_value=0, col='col-6 col-md-2') }}
+      {{ field('estiva_chofer', 'Estiva chofer (recuperable)', viaje.estiva_chofer if viaje.estiva_chofer is not none else '0.00', type='number', step='0.01', min_value=0, col='col-6 col-md-2') }}
+      {{ field('estiba_ayudante', 'Estiba ayudante (recuperable)', viaje.estiba_ayudante if viaje.estiba_ayudante is not none else '0.00', type='number', step='0.01', min_value=0, col='col-6 col-md-2') }}
+      {{ field('pct_cia', '% Compañía', viaje.pct_cia if viaje.pct_cia is not none else '0.00', type='number', step='0.01', min_value=0, col='col-6 col-md-3') }}
+      {{ textarea('notas', 'Notas', viaje.notas, rows=2, col='col-md-9') }}
+    </div>
+
+    <h2 class="section-title mb-3">Resumen</h2>
+    <div class="calc-resumen">
+      <div class="calc-row"><span>Tarifa</span><span class="money" id="calc_tarifa">$0,00</span></div>
+      <div class="calc-row"><span>Valor chofer</span><span class="money" id="calc_valor_chofer">$0,00</span></div>
+      <div class="calc-row"><span>Costos del viaje</span><span class="money" id="calc_costos">$0,00</span></div>
+      <div class="calc-row total"><span>Utilidad estimada</span><span class="money text-money-pos" id="calc_utilidad">$0,00</span></div>
+    </div>
+    <p class="form-text mb-0 mt-2"><i class="bi bi-info-circle me-1"></i>El combustible se estima por reporte. La estiva es recuperable: se suma al documento de cobro y no reduce la utilidad.</p>
+  </div>
+  <div class="panel-header border-top border-bottom-0 justify-content-end">
+    <a class="btn btn-outline-secondary" href="{{ return_to or url_for('viajes.index') }}">Cancelar</a>
+    <button class="btn btn-primary" type="submit">
+      <i class="bi bi-check2 me-1"></i> {{ 'Guardar cambios' if editing else 'Registrar viaje' }}
+    </button>
+  </div>
+</form>
+{% endblock %}

@@ -1,0 +1,125 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import badge_estado, numero %}
+
+{% block title %}Gasto #{{ gasto.id }}{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <div>
+    <h1 class="h3 mb-1">Gasto #{{ gasto.id }}</h1>
+    <p class="text-secondary mb-0">{{ gasto.descripcion or 'Sin descripción' }}</p>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    <a class="btn btn-outline-secondary" href="{{ return_to or url_for('gastos.index') }}">
+      <i class="bi bi-arrow-left me-1"></i> Volver
+    </a>
+    <a class="btn btn-primary" href="{{ url_for('gastos.editar', id=gasto.id, return_to=return_to) }}">
+      <i class="bi bi-pencil me-1"></i> Editar
+    </a>
+  </div>
+</div>
+
+{% if combustible %}
+<div class="row g-3 mb-4">
+  <div class="col-6 col-lg-3">
+    <div class="card kpi-card"><div class="card-body">
+      <div class="kpi-label">Precio por galón</div>
+      <div class="kpi-value">{{ combustible.precio_galon|money }}</div>
+    </div></div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card kpi-card"><div class="card-body">
+      <div class="kpi-label">Galones</div>
+      <div class="kpi-value">{{ numero(combustible.galones, 2) }}</div>
+    </div></div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card kpi-card"><div class="card-body">
+      <div class="kpi-label">Autonomía</div>
+      <div class="kpi-value">{{ numero(combustible.autonomia, 2) }} <small class="text-secondary">km/gal</small></div>
+    </div></div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card kpi-card"><div class="card-body">
+      <div class="kpi-label">Km estimados</div>
+      <div class="kpi-value">{{ numero(combustible.km_estimados, 2) }}</div>
+    </div></div>
+  </div>
+</div>
+
+<div class="panel mb-4">
+  <div class="panel-header"><h2 class="panel-title">Rendimiento real</h2></div>
+  <div class="table-responsive">
+    <table class="table table-app mb-0">
+      <tbody>
+        <tr>
+          <th style="width:40%">Odómetro</th>
+          <td class="text-end">{% if gasto.odometro is not none %}{{ numero(gasto.odometro, 2) }}{% else %}—{% endif %}</td>
+        </tr>
+        <tr>
+          <th>Km reales desde la carga anterior</th>
+          <td class="text-end">{% if combustible.km_reales is not none %}{{ numero(combustible.km_reales, 2) }}{% else %}—{% endif %}</td>
+        </tr>
+        <tr>
+          <th>Rendimiento real</th>
+          <td class="text-end">{% if combustible.rendimiento_real is not none %}{{ numero(combustible.rendimiento_real, 2) }} km/gal{% else %}—{% endif %}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<div class="panel">
+  <div class="panel-header"><h2 class="panel-title">Datos del gasto</h2></div>
+  <div class="panel-body">
+    <dl class="row mb-0">
+      <dt class="col-sm-4">Fecha</dt><dd class="col-sm-8">{{ gasto.fecha|fecha }}</dd>
+      <dt class="col-sm-4">Tipo</dt><dd class="col-sm-8 text-capitalize">{{ gasto.tipo }}</dd>
+      <dt class="col-sm-4">Viaje relacionado</dt>
+      <dd class="col-sm-8">
+        {% if gasto.viaje %}
+        <a href="#viaje-relacionado">#{{ gasto.viaje.id }}</a>
+        {% else %}
+        —
+        {% endif %}
+      </dd>
+      <dt class="col-sm-4">Vehículo</dt><dd class="col-sm-8">{{ gasto.vehiculo.placa if gasto.vehiculo else '—' }}</dd>
+      <dt class="col-sm-4">Proveedor</dt><dd class="col-sm-8">{{ gasto.proveedor.nombre if gasto.proveedor else '—' }}</dd>
+      <dt class="col-sm-4">Comprobante</dt><dd class="col-sm-8">{{ gasto.comprobante or '—' }}</dd>
+      <dt class="col-sm-4">Monto</dt><dd class="col-sm-8 money">{{ gasto.monto|money }}</dd>
+      <dt class="col-sm-4">Estado de pago</dt><dd class="col-sm-8">{{ badge_estado(gasto.estado_pago) }}</dd>
+      <dt class="col-sm-4">Vencimiento</dt><dd class="col-sm-8">{{ gasto.fecha_vencimiento|fecha }}</dd>
+      <dt class="col-sm-4">Fecha de pago</dt><dd class="col-sm-8">{{ gasto.fecha_pago|fecha }}</dd>
+      <dt class="col-sm-4">Notas</dt><dd class="col-sm-8">{{ gasto.notas or '—' }}</dd>
+    </dl>
+  </div>
+</div>
+
+{% if gasto.viaje %}
+{% set viaje = gasto.viaje %}
+<div class="panel mt-4" id="viaje-relacionado">
+  <div class="panel-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <h2 class="panel-title mb-0">Viaje relacionado</h2>
+    <a class="btn btn-sm btn-outline-primary" href="{{ url_for('viajes.editar', id=viaje.id, return_to=return_to) }}">
+      <i class="bi bi-pencil me-1"></i> Editar viaje
+    </a>
+  </div>
+  <div class="panel-body">
+    <dl class="row mb-0">
+      <dt class="col-sm-4">Viaje</dt><dd class="col-sm-8">#{{ viaje.id }}</dd>
+      <dt class="col-sm-4">Fecha</dt><dd class="col-sm-8">{{ viaje.fecha|fecha }}</dd>
+      <dt class="col-sm-4">Empresa</dt><dd class="col-sm-8">{{ viaje.empresa.nombre if viaje.empresa else '—' }}</dd>
+      <dt class="col-sm-4">Ruta / destino</dt><dd class="col-sm-8">{{ viaje.ruta.nombre if viaje.ruta else (viaje.destino_texto or '—') }}</dd>
+      <dt class="col-sm-4">Categoría</dt><dd class="col-sm-8">{{ viaje.categoria.codigo if viaje.categoria else '—' }}</dd>
+      <dt class="col-sm-4">Chofer</dt><dd class="col-sm-8">{{ viaje.chofer.nombre if viaje.chofer else '—' }}</dd>
+      <dt class="col-sm-4">Camión</dt><dd class="col-sm-8">{{ viaje.camion.placa if viaje.camion else '—' }}</dd>
+      <dt class="col-sm-4">Tarifa</dt><dd class="col-sm-8 money">{{ viaje.tarifa|money }}</dd>
+      <dt class="col-sm-4">Estiva recuperable</dt><dd class="col-sm-8 money">{{ viaje.estiva_total|money }}</dd>
+      <dt class="col-sm-4">Estado de cobro</dt><dd class="col-sm-8">{{ badge_estado(viaje.estado_cobro) }}</dd>
+      <dt class="col-sm-4">Vencimiento</dt><dd class="col-sm-8">{{ viaje.fecha_vencimiento|fecha or '—' }}</dd>
+    </dl>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
