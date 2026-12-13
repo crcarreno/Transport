@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% from '_macros.html' import badge_estado %}
+{% from '_macros.html' import badge_estado, numero %}
 
 {% block title %}Empresas{% endblock %}
 
@@ -25,6 +25,7 @@
           <th>Contacto</th>
           <th>Teléfono</th>
           <th>Ciclo de pago</th>
+          <th class="text-end">% Chofer</th>
           <th class="text-end">Días crédito</th>
           <th>Estado</th>
           <th class="acciones">Acciones</th>
@@ -39,6 +40,7 @@
           <td>{{ item.contacto or '—' }}</td>
           <td>{{ item.telefono or '—' }}</td>
           <td class="text-capitalize">{{ item.ciclo_pago|replace('_', ' ') }}</td>
+          <td class="text-end">{{ numero(item.pct_chofer_default, 2) if item.pct_chofer_default else '—' }}</td>
           <td class="text-end">{{ item.dias_credito }}</td>
           <td>{{ badge_estado('activo' if item.activo else 'inactivo') }}</td>
           <td class="acciones">
@@ -54,7 +56,7 @@
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="9" class="text-center text-secondary py-4">Sin empresas registradas.</td></tr>
+          <tr><td colspan="10" class="text-center text-secondary py-4">Sin empresas registradas.</td></tr>
         {% endfor %}
       </tbody>
     </table>

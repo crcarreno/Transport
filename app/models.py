@@ -62,6 +62,7 @@ class Empresa(db.Model):
     notas = db.Column(db.Text)
     retencion_pct = db.Column(db.Numeric(5, 2), default=Decimal("1.00"))
     comision_pct = db.Column(db.Numeric(5, 2), default=Decimal("0"))
+    pct_chofer_default = db.Column(db.Numeric(5, 2), default=Decimal("0"))
     ciclo_pago = db.Column(
         db.Enum("por_viaje", "semanal", "quincenal", "mensual", name="empresa_ciclo"),
         default="mensual",
@@ -91,6 +92,7 @@ class Empresa(db.Model):
             "ciclo_pago": self.ciclo_pago,
             "dias_credito": self.dias_credito,
             "dias_de_pago": self.dias_de_pago,
+            "pct_chofer_default": _num(self.pct_chofer_default),
             "activo": self.activo,
         }
 

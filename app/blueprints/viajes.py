@@ -73,6 +73,14 @@ def _viaje_from_form(viaje):
     )
 
     pct = parse_decimal(request.form.get("pct_chofer"))
+    if pct is None and viaje.empresa_id:
+        empresa = db.session.get(Empresa, viaje.empresa_id)
+        if (
+            empresa is not None
+            and empresa.pct_chofer_default is not None
+            and empresa.pct_chofer_default > 0
+        ):
+            pct = empresa.pct_chofer_default
     if pct is None and viaje.chofer_id:
         chofer = db.session.get(Chofer, viaje.chofer_id)
         pct = chofer.pct_conductor if chofer else None

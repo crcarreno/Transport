@@ -81,6 +81,12 @@ def _empresa_from_form(empresa):
         request.form.get("comision_pct"),
         empresa.comision_pct if empresa.comision_pct is not None else Decimal("0"),
     )
+    empresa.pct_chofer_default = parse_decimal(
+        request.form.get("pct_chofer_default"),
+        empresa.pct_chofer_default
+        if empresa.pct_chofer_default is not None
+        else Decimal("0"),
+    )
     empresa.ciclo_pago = request.form.get("ciclo_pago") or "mensual"
     empresa.dias_credito = parse_int(request.form.get("dias_credito"), 0) or 0
     empresa.dias_de_pago = (request.form.get("dias_de_pago") or "").strip()

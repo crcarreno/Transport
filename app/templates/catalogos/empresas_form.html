@@ -31,7 +31,8 @@
 
       {{ field('retencion_pct', 'Retención (%)', empresa.retencion_pct if empresa.retencion_pct is not none else '1.00', type='number', step='0.01', col='col-6 col-md-3') }}
       {{ field('comision_pct', 'Comisión (%)', empresa.comision_pct if empresa.comision_pct is not none else '0.00', type='number', step='0.01', col='col-6 col-md-3') }}
-      {{ select_simple('ciclo_pago', 'Ciclo de pago', ciclos, empresa.ciclo_pago, required=True, col='col-12 col-md-6') }}
+      {{ field('pct_chofer_default', '% Chofer por defecto', empresa.pct_chofer_default if empresa.pct_chofer_default is not none else '0.00', type='number', step='0.01', min_value=0, col='col-6 col-md-3', help='Si está vacío/0, se usa el % del chofer') }}
+      {{ select_simple('ciclo_pago', 'Ciclo de pago', ciclos, empresa.ciclo_pago, required=True, col='col-12 col-md-3') }}
 
       {{ field('dias_credito', 'Días de crédito', empresa.dias_credito if empresa.dias_credito is not none else 0, type='number', min_value=0, col='col-6 col-md-4') }}
       {{ field('dias_de_pago', 'Días de pago', empresa.dias_de_pago, col='col-6 col-md-4', help='Ej: 15,30 o viernes') }}

@@ -193,8 +193,64 @@
     var lastEmpresa = empresa ? empresa.value : '';
     var activeIndex = -1;
     var currentItems = [];
+    var chofer = document.getElementById('chofer_id');
+    var pctChofer = document.getElementById('pct_chofer');
+    var editando = form.dataset.editing === '1';
+    var manualPct = pctChofer ? pctChofer.value !== '' : false;
+    var pctModalEl = document.getElementById('pctMismatchModal');
+    var pctModalTexto = document.getElementById('pctMismatchText');
 
     if (!empresa || !rutaBuscar || !rutaId || !resultados) return;
+
+    function pctDeSelect(select, atributo) {
+      if (!select || !select.value) return 0;
+      var opcion = select.options[select.selectedIndex];
+      return opcion ? parseNumber(opcion.dataset[atributo]) : 0;
+    }
+
+    function nombreDeSelect(select) {
+      if (!select || !select.value) return '';
+      var opcion = select.options[select.selectedIndex];
+      return opcion ? opcion.textContent.trim() : '';
+    }
+
+    function mostrarAvisoPct(pctEmpresa, pctChoferNum) {
+      if (editando || !pctModalEl || !pctModalTexto) return;
+      if (pctEmpresa <= 0 || pctChoferNum <= 0) return;
+      if (Math.abs(pctEmpresa - pctChoferNum) < 0.001) return;
+
+      var texto = 'La empresa <strong>' + escapeHtml(nombreDeSelect(empresa)) +
+        '</strong> paga al chofer el <strong>' + pctEmpresa.toFixed(2) + '%</strong>. ' +
+        'El chofer tiene configurado <strong>' + pctChoferNum.toFixed(2) + '%</strong>. ';
+      if (manualPct) {
+        var manual = pctChofer ? parseNumber(pctChofer.value) : 0;
+        texto += 'Tu valor manual es <strong>' + manual.toFixed(2) + '%</strong>, ' +
+          'por lo que se usará ese valor (la asignación manual tiene prioridad).';
+      } else {
+        texto += 'Se aplicará el <strong>' + pctEmpresa.toFixed(2) + '%</strong> ' +
+          'de la empresa por prioridad.';
+      }
+      pctModalTexto.innerHTML = texto;
+      if (window.bootstrap && window.bootstrap.Modal) {
+        window.bootstrap.Modal.getOrCreateInstance(pctModalEl).show();
+      }
+    }
+
+    function aplicarPctPorDefecto(mostrar) {
+      if (!pctChofer) return;
+      var pctEmpresa = pctDeSelect(empresa, 'pctChofer');
+      var pctConductor = pctDeSelect(chofer, 'pctConductor');
+
+      if (!manualPct) {
+        if (pctEmpresa > 0) {
+          pctChofer.value = pctEmpresa.toFixed(2);
+        } else if (pctConductor > 0) {
+          pctChofer.value = pctConductor.toFixed(2);
+        }
+      }
+      recalcular();
+      if (mostrar) mostrarAvisoPct(pctEmpresa, pctConductor);
+    }
 
     function clearResults() {
       resultados.innerHTML = '';
@@ -399,6 +455,7 @@
       cargarCategorias('');
       recalcular();
       if (empresa.value) buscarRutas();
+      aplicarPctPorDefecto(true);
     });
 
     if (categoria) {
@@ -420,6 +477,14 @@
       if (el) el.addEventListener('input', recalcular);
     });
 
+    if (pctChofer) {
+      pctChofer.addEventListener('input', function () { manualPct = true; });
+    }
+    if (chofer) {
+      chofer.addEventListener('change', function () { aplicarPctPorDefecto(true); });
+    }
+
+    aplicarPctPorDefecto(false);
     cargarCategorias(selectedCategoria);
     recalcular();
   }
