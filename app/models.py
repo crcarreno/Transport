@@ -332,6 +332,12 @@ class Viaje(db.Model):
     documentos = db.relationship(
         "Documento", back_populates="viaje", cascade="all, delete-orphan"
     )
+    imagenes = db.relationship(
+        "ViajeImagen",
+        back_populates="viaje",
+        cascade="all, delete-orphan",
+        order_by="ViajeImagen.id",
+    )
 
     @property
     def estiva_total(self):
@@ -374,6 +380,39 @@ class Viaje(db.Model):
             "estado_cobro": self.estado_cobro,
             "fecha_vencimiento": _date(self.fecha_vencimiento),
             "fecha_cobro": _date(self.fecha_cobro),
+        }
+
+
+class ViajeImagen(db.Model):
+    __tablename__ = "viaje_imagenes"
+
+    id = db.Column(db.Integer, primary_key=True)
+    viaje_id = db.Column(
+        db.Integer, db.ForeignKey("viajes.id"), nullable=False, index=True
+    )
+    filename = db.Column(db.String(255), nullable=False)
+    original_name = db.Column(db.String(255), nullable=False)
+    mimetype = db.Column(db.String(100), nullable=False)
+    size = db.Column(db.Integer, nullable=False)
+    original_size = db.Column(db.Integer, nullable=False)
+    comprimida = db.Column(db.Boolean, default=False, nullable=False)
+    supera_limite = db.Column(db.Boolean, default=False, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    viaje = db.relationship("Viaje", back_populates="imagenes")
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "viaje_id": self.viaje_id,
+            "filename": self.filename,
+            "original_name": self.original_name,
+            "mimetype": self.mimetype,
+            "size": self.size,
+            "original_size": self.original_size,
+            "comprimida": self.comprimida,
+            "supera_limite": self.supera_limite,
+            "created_at": _date(self.created_at),
         }
 
 

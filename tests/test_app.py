@@ -11,10 +11,16 @@ coherentes.
 
 import calendar
 import html as html_lib
+import io
+import os
 import re
+import shutil
+import tempfile
 import unittest
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+
+from PIL import Image
 
 from app import create_app, services
 from app.config import Config
@@ -34,18 +40,21 @@ from app.models import (
     Tarifa,
     Usuario,
     Viaje,
+    ViajeImagen,
 )
 
 
 TEST_DATABASE_URI = (
     "mysql+pymysql://appuser:root@127.0.0.1:3306/transporte_test?charset=utf8mb4"
 )
+TEST_UPLOAD_FOLDER = tempfile.mkdtemp(prefix="transporte_test_uploads_")
 
 
 class TestConfig(Config):
     SQLALCHEMY_DATABASE_URI = TEST_DATABASE_URI
     TESTING = True
     SECRET_KEY = "test"
+    UPLOAD_FOLDER = TEST_UPLOAD_FOLDER
 
 
 def _last_day(year, month):
@@ -132,6 +141,7 @@ class BaseAppTestCase(unittest.TestCase):
     def tearDown(self):
         db.session.remove()
         db.drop_all()
+        shutil.rmtree(TEST_UPLOAD_FOLDER, ignore_errors=True)
         self.ctx.pop()
 
     # ------------------------------------------------------------------
@@ -341,6 +351,24 @@ class PagesRenderTest(BaseAppTestCase):
             with self.subTest(ruta=ruta):
                 respuesta = self.client.get(ruta)
                 self.assertEqual(200, respuesta.status_code, msg=f"GET {ruta}")
+
+    def test_botones_sidebar_ocultable(self):
+        self.login()
+        respuesta = self.client.get("/")
+        self.assertIn(b'id="sidebarHideToggle"', respuesta.data)
+        self.assertIn(b'id="sidebarShowToggle"', respuesta.data)
+        js_respuesta = self.client.get("/static/js/app.js")
+        js = js_respuesta.data
+        js_respuesta.close()
+        self.assertIn(b"transporte.sidebar.collapsed", js)
+
+    def test_formulario_permite_imagenes(self):
+        self.login()
+        respuesta = self.client.get("/viajes/nuevo")
+        self.assertIn(b'enctype="multipart/form-data"', respuesta.data)
+        self.assertIn(b'name="imagenes"', respuesta.data)
+        self.assertIn(b"multiple", respuesta.data)
+        self.assertIn(b'id="imagenesPreview"', respuesta.data)
 
 
 class CatalogoCrudTest(BaseAppTestCase):
@@ -1656,6 +1684,179 @@ class CombustibleTest(BaseAppTestCase):
         self.assertIn(viaje_id, estimados)
         self.assertEqual(Decimal("50.00"), estimados[viaje_id]["costo_est"])
         self.assertNotEqual(Decimal("999.00"), estimados[viaje_id]["costo_est"])
+
+
+class ViajeImagenesTest(BaseAppTestCase):
+    def setUp(self):
+        super().setUp()
+        self.login()
+
+    def _png(self, size=(64, 64), color=(220, 30, 30)):
+        buffer = io.BytesIO()
+        Image.new("RGB", size, color).save(buffer, format="PNG")
+        return buffer.getvalue()
+
+    def _jpeg_grande(self):
+        buffer = io.BytesIO()
+        imagen = Image.frombytes(
+            "RGB", (1600, 1600), os.urandom(1600 * 1600 * 3)
+        )
+        imagen.save(buffer, format="JPEG", quality=100)
+        return buffer.getvalue()
+
+    def _subir(self, viaje_id, contenido, nombre, num_guia="IMG-001"):
+        datos = self.datos_viaje(num_guia)
+        datos["imagenes"] = (io.BytesIO(contenido), nombre)
+        return self.client.post(
+            f"/viajes/{viaje_id}/editar",
+            data=datos,
+            content_type="multipart/form-data",
+            follow_redirects=False,
+        )
+
+    def _ruta(self, imagen):
+        return os.path.join(
+            self.app.config["UPLOAD_FOLDER"],
+            str(imagen.viaje_id),
+            imagen.filename,
+        )
+
+    def test_subir_imagen_y_servirla(self):
+        viaje_id = self.post_viaje(num_guia="IMG-001")
+        png = self._png()
+        respuesta = self._subir(viaje_id, png, "guia.png")
+        self.assertEqual(302, respuesta.status_code)
+
+        self.reload_db()
+        imagen = ViajeImagen.query.filter_by(viaje_id=viaje_id).one()
+        self.assertEqual("guia.png", imagen.original_name)
+        self.assertEqual(len(png), imagen.size)
+        self.assertEqual(len(png), imagen.original_size)
+        self.assertFalse(imagen.comprimida)
+        self.assertFalse(imagen.supera_limite)
+        self.assertTrue(os.path.isfile(self._ruta(imagen)))
+
+        respuesta = self.client.get(
+            f"/viajes/{viaje_id}/imagenes/{imagen.id}"
+        )
+        self.assertEqual(200, respuesta.status_code)
+        self.assertEqual(png, respuesta.data)
+        respuesta.close()
+
+    def test_imagen_visible_en_lista_y_edicion(self):
+        viaje_id = self.post_viaje(num_guia="IMG-002")
+        self._subir(viaje_id, self._png(), "guia.png", num_guia="IMG-002")
+        self.reload_db()
+        imagen = ViajeImagen.query.filter_by(viaje_id=viaje_id).one()
+
+        lista = self.client.get("/viajes")
+        self.assertEqual(200, lista.status_code)
+        self.assertIn(
+            f"viajeImagenesModal{viaje_id}".encode(), lista.data
+        )
+        lista.close()
+
+        edicion = self.client.get(f"/viajes/{viaje_id}/editar")
+        self.assertEqual(200, edicion.status_code)
+        self.assertIn(b"guia.png", edicion.data)
+        self.assertIn(
+            f"/viajes/{viaje_id}/imagenes/{imagen.id}".encode(),
+            edicion.data,
+        )
+        edicion.close()
+
+    def test_eliminar_imagen_borra_archivo_y_fila(self):
+        viaje_id = self.post_viaje(num_guia="IMG-003")
+        self._subir(viaje_id, self._png(), "guia.png", num_guia="IMG-003")
+        self.reload_db()
+        imagen = ViajeImagen.query.filter_by(viaje_id=viaje_id).one()
+        imagen_id = imagen.id
+        ruta = self._ruta(imagen)
+
+        respuesta = self.client.post(
+            f"/viajes/{viaje_id}/imagenes/{imagen_id}/eliminar",
+            follow_redirects=False,
+        )
+        self.assertEqual(302, respuesta.status_code)
+        self.reload_db()
+        self.assertIsNone(
+            ViajeImagen.query.filter_by(id=imagen_id).first()
+        )
+        self.assertFalse(os.path.exists(ruta))
+
+    def test_eliminar_viaje_borra_imagenes(self):
+        viaje_id = self.post_viaje(num_guia="IMG-004")
+        self._subir(viaje_id, self._png(), "guia.png", num_guia="IMG-004")
+        self.reload_db()
+        imagen = ViajeImagen.query.filter_by(viaje_id=viaje_id).one()
+        ruta = self._ruta(imagen)
+
+        respuesta = self.client.post(
+            f"/viajes/{viaje_id}/eliminar", follow_redirects=False
+        )
+        self.assertEqual(302, respuesta.status_code)
+        self.reload_db()
+        self.assertIsNone(db.session.get(Viaje, viaje_id))
+        self.assertEqual(0, ViajeImagen.query.count())
+        self.assertFalse(os.path.exists(ruta))
+
+    def test_archivo_invalido_no_impide_guardar_viaje(self):
+        datos = self.datos_viaje("IMG-005")
+        datos["imagenes"] = (
+            io.BytesIO(b"esto no es una imagen"),
+            "archivo.txt",
+        )
+        respuesta = self.client.post(
+            "/viajes/nuevo",
+            data=datos,
+            content_type="multipart/form-data",
+            follow_redirects=False,
+        )
+        self.assertEqual(302, respuesta.status_code)
+        self.reload_db()
+        viaje = Viaje.query.filter_by(num_guia="IMG-005").one()
+        self.assertEqual(0, ViajeImagen.query.filter_by(viaje_id=viaje.id).count())
+
+    def test_archivo_mayor_a_10mb_es_rechazado(self):
+        viaje_id = self.post_viaje(num_guia="IMG-006")
+        respuesta = self._subir(
+            viaje_id,
+            b"0" * (10 * 1024 * 1024 + 1),
+            "grande.png",
+            num_guia="IMG-006",
+        )
+        self.assertEqual(302, respuesta.status_code)
+        self.reload_db()
+        self.assertEqual(0, ViajeImagen.query.filter_by(viaje_id=viaje_id).count())
+
+    def test_imagen_mayor_a_1mb_se_comprime(self):
+        viaje_id = self.post_viaje(num_guia="IMG-007")
+        jpeg = self._jpeg_grande()
+        self.assertGreater(len(jpeg), 1024 * 1024)
+        respuesta = self._subir(viaje_id, jpeg, "guia.jpg", num_guia="IMG-007")
+        self.assertEqual(302, respuesta.status_code)
+
+        self.reload_db()
+        imagen = ViajeImagen.query.filter_by(viaje_id=viaje_id).one()
+        self.assertTrue(imagen.comprimida)
+        self.assertGreater(imagen.original_size, 1024 * 1024)
+        self.assertLess(imagen.size, imagen.original_size)
+        self.assertEqual(imagen.size, os.path.getsize(self._ruta(imagen)))
+
+    def test_413_muestra_pagina_amigable(self):
+        original = self.app.config["MAX_CONTENT_LENGTH"]
+        self.app.config["MAX_CONTENT_LENGTH"] = 100
+        try:
+            respuesta = self.client.post(
+                "/viajes/nuevo",
+                data=b"x" * 200,
+                content_type="application/octet-stream",
+            )
+        finally:
+            self.app.config["MAX_CONTENT_LENGTH"] = original
+        self.assertEqual(413, respuesta.status_code)
+        self.assertIn(b"demasiado grande", respuesta.data)
+        respuesta.close()
 
 
 class RealDatabaseReadOnlyTest(unittest.TestCase):

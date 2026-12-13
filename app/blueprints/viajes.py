@@ -1,11 +1,35 @@
+import io
+import os
+import uuid
 from decimal import Decimal, ROUND_HALF_UP
 
-from flask import Blueprint, flash, redirect, render_template, request, url_for
+from flask import (
+    Blueprint,
+    abort,
+    current_app,
+    flash,
+    redirect,
+    render_template,
+    request,
+    send_from_directory,
+    url_for,
+)
 from flask_login import login_required
+from PIL import Image
 from sqlalchemy.exc import IntegrityError
+from werkzeug.utils import secure_filename
 
 from app.extensions import db
-from app.models import Camion, Categoria, Chofer, Documento, Empresa, Ruta, Viaje
+from app.models import (
+    Camion,
+    Categoria,
+    Chofer,
+    Documento,
+    Empresa,
+    Ruta,
+    Viaje,
+    ViajeImagen,
+)
 from app.services import (
     crear_cuenta_viaje,
     cuenta_cobro_vigente,
@@ -21,6 +45,219 @@ bp = Blueprint("viajes", __name__)
 
 ESTADOS_COBRO = ("pendiente", "parcial", "cobrado")
 _DOC_TO_VIAJE = {"pagado": "cobrado", "parcial": "parcial", "pendiente": "pendiente"}
+
+# Imágenes de guía por viaje.
+_EXTENSIONES_PERMITIDAS = {"jpg", "jpeg", "png", "webp"}
+_MIMETYPES_PERMITIDOS = {
+    "image/jpeg": "JPEG",
+    "image/jpg": "JPEG",
+    "image/png": "PNG",
+    "image/webp": "WEBP",
+}
+# Formato detectado por Pillow -> (extensiones admitidas, extensión guardada,
+# mimetype canónico).
+_FORMATOS_IMAGEN = {
+    "JPEG": ({"jpg", "jpeg"}, "jpg", "image/jpeg"),
+    "PNG": ({"png"}, "png", "image/png"),
+    "WEBP": ({"webp"}, "webp", "image/webp"),
+}
+_MAX_IMAGEN_BYTES = 10 * 1024 * 1024
+_OBJETIVO_IMAGEN_BYTES = 1024 * 1024
+_MAX_LADO_PX = 2560
+_CALIDADES_COMPRESION = (90, 85, 80, 75)
+
+
+def _upload_root():
+    return current_app.config["UPLOAD_FOLDER"]
+
+
+def _ruta_imagen(imagen):
+    return os.path.join(_upload_root(), str(imagen.viaje_id), imagen.filename)
+
+
+def _borrar_archivo(ruta):
+    try:
+        os.remove(ruta)
+    except FileNotFoundError:
+        pass
+    except OSError:
+        current_app.logger.warning("No se pudo eliminar el archivo %s", ruta)
+
+
+def _borrar_archivos(guardados):
+    for _imagen, ruta in guardados:
+        _borrar_archivo(ruta)
+
+
+def _extension(filename):
+    filename = (filename or "").strip()
+    if "." not in filename:
+        return ""
+    return filename.rsplit(".", 1)[1].lower()
+
+
+def _formato_imagen(data):
+    """Devuelve el formato real de la imagen o lanza ValueError."""
+    try:
+        with Image.open(io.BytesIO(data)) as imagen:
+            imagen.verify()
+        with Image.open(io.BytesIO(data)) as imagen:
+            return (imagen.format or "").upper()
+    except Exception as error:  # Pillow lanza excepciones variadas
+        raise ValueError("El archivo no es una imagen válida.") from error
+
+
+def _modo_para_guardar(imagen, formato):
+    tiene_alfa = imagen.mode in ("RGBA", "LA") or (
+        imagen.mode == "P" and "transparency" in imagen.info
+    )
+    if formato in ("PNG", "WEBP") and tiene_alfa:
+        return imagen.convert("RGBA")
+    if formato == "JPEG" and imagen.mode not in ("RGB", "L"):
+        return imagen.convert("RGB")
+    return imagen
+
+
+def _comprimir_imagen(data, formato):
+    """Reduce una imagen a <= 1 MB si es posible.
+
+    Devuelve ``(bytes, bajo_objetivo)``. Nunca amplía la imagen. Para PNG se
+    mantiene la transparencia; para JPEG se descarta (no la soporta).
+    """
+    with Image.open(io.BytesIO(data)) as imagen:
+        imagen.load()
+        imagen = _modo_para_guardar(imagen, formato)
+        if max(imagen.size) > _MAX_LADO_PX:
+            imagen.thumbnail(
+                (_MAX_LADO_PX, _MAX_LADO_PX), Image.Resampling.LANCZOS
+            )
+
+        mejor = None
+        for calidad in _CALIDADES_COMPRESION:
+            buffer = io.BytesIO()
+            opciones = {"format": formato, "optimize": True}
+            if formato == "PNG":
+                opciones["compress_level"] = 9
+            else:
+                opciones["quality"] = calidad
+            imagen.save(buffer, **opciones)
+            resultado = buffer.getvalue()
+            if mejor is None or len(resultado) < len(mejor):
+                mejor = resultado
+            if len(resultado) <= _OBJETIVO_IMAGEN_BYTES:
+                return resultado, True
+        return mejor, False
+
+
+def _procesar_imagen(viaje, archivo):
+    """Valida y guarda una imagen de un viaje (sin hacer commit).
+
+    Devuelve ``(ViajeImagen, ruta_absoluta)``. Lanza ``ValueError`` cuando el
+    archivo no es una imagen admitida.
+    """
+    filename_original = archivo.filename or ""
+    nombre_mostrar = (secure_filename(filename_original) or "imagen")[:255]
+    extension = _extension(filename_original)
+    if extension not in _EXTENSIONES_PERMITIDAS:
+        raise ValueError(
+            f"«{nombre_mostrar}»: formato no permitido. "
+            "Use JPG, JPEG, PNG o WEBP."
+        )
+
+    mimetype_cliente = (archivo.mimetype or "").lower()
+    formato_mimetype = _MIMETYPES_PERMITIDOS.get(mimetype_cliente)
+    if mimetype_cliente and formato_mimetype is None:
+        raise ValueError(f"«{nombre_mostrar}»: tipo de archivo no permitido.")
+
+    data = archivo.read()
+    if not data:
+        raise ValueError(f"«{nombre_mostrar}»: el archivo está vacío.")
+    original_size = len(data)
+    if original_size > _MAX_IMAGEN_BYTES:
+        raise ValueError(f"«{nombre_mostrar}»: supera el límite de 10 MB.")
+
+    formato = _formato_imagen(data)
+    if formato not in _FORMATOS_IMAGEN:
+        raise ValueError(f"«{nombre_mostrar}»: formato de imagen no permitido.")
+    extensiones, extension_guardada, mimetype = _FORMATOS_IMAGEN[formato]
+    if extension not in extensiones:
+        raise ValueError(
+            f"«{nombre_mostrar}»: la extensión no coincide con el contenido."
+        )
+    if formato_mimetype is not None and formato_mimetype != formato:
+        raise ValueError(
+            f"«{nombre_mostrar}»: el tipo declarado no coincide con el contenido."
+        )
+
+    comprimida = False
+    supera_limite = False
+    salida = data
+    if original_size > _OBJETIVO_IMAGEN_BYTES:
+        comprimida = True
+        comprimida_bytes, _bajo_objetivo = _comprimir_imagen(data, formato)
+        if comprimida_bytes is None or len(comprimida_bytes) >= original_size:
+            # La compresión no reduce el tamaño: conservar el original.
+            salida = data
+            comprimida = False
+        else:
+            salida = comprimida_bytes
+        supera_limite = len(salida) > _OBJETIVO_IMAGEN_BYTES
+
+    carpeta = os.path.join(_upload_root(), str(viaje.id))
+    os.makedirs(carpeta, exist_ok=True)
+    filename = f"{uuid.uuid4().hex}.{extension_guardada}"
+    ruta = os.path.join(carpeta, filename)
+    try:
+        with open(ruta, "wb") as destino:
+            destino.write(salida)
+    except OSError:
+        _borrar_archivo(ruta)
+        raise
+
+    imagen = ViajeImagen(
+        viaje=viaje,
+        filename=filename,
+        original_name=nombre_mostrar,
+        mimetype=mimetype,
+        size=len(salida),
+        original_size=original_size,
+        comprimida=comprimida,
+        supera_limite=supera_limite,
+    )
+    db.session.add(imagen)
+    return imagen, ruta
+
+
+def _procesar_imagenes(viaje):
+    """Procesa ``request.files['imagenes']`` sin impedir el guardado del viaje."""
+    guardados = []
+    for archivo in request.files.getlist("imagenes"):
+        if archivo is None or not archivo.filename:
+            continue
+        try:
+            guardados.append(_procesar_imagen(viaje, archivo))
+        except ValueError as error:
+            flash(str(error), "warning")
+        except Exception:
+            current_app.logger.exception(
+                "Error procesando imagen del viaje %s", viaje.id
+            )
+            flash(f"No se pudo procesar «{archivo.filename}».", "warning")
+    return guardados
+
+
+def _imagenes_por_viaje(ids):
+    info = {}
+    if not ids:
+        return info
+    imagenes = (
+        ViajeImagen.query.filter(ViajeImagen.viaje_id.in_(ids))
+        .order_by(ViajeImagen.id)
+        .all()
+    )
+    for imagen in imagenes:
+        info.setdefault(imagen.viaje_id, []).append(imagen)
+    return info
 
 
 def _money(value):
@@ -118,6 +355,7 @@ def _viaje_from_form(viaje):
 
 def _save(viaje, message):
     es_nuevo = viaje.id is None
+    archivos = []
     try:
         if es_nuevo:
             db.session.add(viaje)
@@ -127,14 +365,22 @@ def _save(viaje, message):
             viaje.estado_cobro = _DOC_TO_VIAJE[documento.estado]
             if documento.estado != "pagado":
                 viaje.fecha_cobro = None
+        # Las imágenes se procesan tras el flush (ya existe viaje.id) y antes
+        # del commit. Un fallo en una imagen se informa pero no bloquea el viaje.
+        archivos = _procesar_imagenes(viaje)
         db.session.commit()
         flash(message, "success")
         _aviso_viatico_dia(viaje)
         return True
     except IntegrityError:
         db.session.rollback()
+        _borrar_archivos(archivos)
         flash("No se pudo guardar el viaje: revise los datos ingresados.", "danger")
         return False
+    except Exception:
+        db.session.rollback()
+        _borrar_archivos(archivos)
+        raise
 
 
 def _form_context(viaje):
@@ -196,6 +442,8 @@ def index():
             else:
                 info["vigente"] = documento
 
+    imagenes_info = _imagenes_por_viaje(ids)
+
     def _utilidad(viaje):
         estimado = estimados.get(viaje.id, {}).get("costo_est", Decimal("0"))
         costos = sum(
@@ -222,6 +470,7 @@ def index():
         estado_cobro=estado_cobro,
         estimados=estimados,
         cxc_info=cxc_info,
+        imagenes_info=imagenes_info,
         return_to=current_return(),
         total_tarifa=sum((v.tarifa or Decimal("0") for v in items), Decimal("0")),
         total_estiva=sum((v.estiva_total for v in items), Decimal("0")),
@@ -290,11 +539,53 @@ def generar_cuenta(id):
 def eliminar(id):
     return_to = safe_return(request.values.get("return_to"))
     viaje = db.get_or_404(Viaje, id)
+    rutas_imagenes = [_ruta_imagen(imagen) for imagen in viaje.imagenes]
     try:
         eliminar_viaje(viaje)
         db.session.commit()
+        for ruta in rutas_imagenes:
+            _borrar_archivo(ruta)
         flash("Viaje eliminado.", "success")
     except ValueError as error:
         db.session.rollback()
         flash(str(error), "danger")
     return redirect(return_to or url_for("viajes.index"))
+
+
+@bp.route("/viajes/<int:id>/imagenes/<int:imagen_id>")
+@login_required
+def ver_imagen(id, imagen_id):
+    viaje = db.get_or_404(Viaje, id)
+    imagen = db.get_or_404(ViajeImagen, imagen_id)
+    if imagen.viaje_id != viaje.id:
+        abort(404)
+    return send_from_directory(
+        os.path.join(_upload_root(), str(viaje.id)),
+        imagen.filename,
+        mimetype=imagen.mimetype,
+    )
+
+
+@bp.route(
+    "/viajes/<int:id>/imagenes/<int:imagen_id>/eliminar", methods=["POST"]
+)
+@login_required
+def eliminar_imagen(id, imagen_id):
+    return_to = safe_return(request.values.get("return_to"))
+    viaje = db.get_or_404(Viaje, id)
+    imagen = db.get_or_404(ViajeImagen, imagen_id)
+    if imagen.viaje_id != viaje.id:
+        abort(404)
+    ruta = _ruta_imagen(imagen)
+    _borrar_archivo(ruta)
+    try:
+        db.session.delete(imagen)
+        db.session.commit()
+        flash("Imagen eliminada.", "success")
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception(
+            "No se pudo eliminar la imagen %s del viaje %s", imagen.id, viaje.id
+        )
+        flash("No se pudo eliminar la imagen.", "danger")
+    return redirect(return_to or url_for("viajes.editar", id=viaje.id))

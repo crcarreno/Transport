@@ -10,30 +10,174 @@
     initSidebar();
     initTarifaForm();
     initViajeForm();
+    initImagenesPreview();
     initPeriodoBalances();
     initDateDefaults();
   });
 
-  /* ---------------- Sidebar móvil ---------------- */
-  function initSidebar() {
-    var toggle = document.getElementById('sidebarToggle');
-    var backdrop = document.getElementById('sidebarBackdrop');
-    if (!toggle) return;
+  /* ---------------- Sidebar móvil y ocultable ---------------- */
+  var SIDEBAR_COLLAPSED_KEY = 'transporte.sidebar.collapsed';
 
-    toggle.addEventListener('click', function () {
-      document.body.classList.toggle('sidebar-open');
-    });
+  function initSidebar() {
+    var sidebar = document.getElementById('sidebar');
+    var mobileToggle = document.getElementById('sidebarToggle');
+    var backdrop = document.getElementById('sidebarBackdrop');
+    var hideToggle = document.getElementById('sidebarHideToggle');
+    var showToggle = document.getElementById('sidebarShowToggle');
+    var desktopQuery = window.matchMedia('(min-width: 992px)');
+
+    function isDesktop() {
+      return desktopQuery.matches;
+    }
+
+    function readCollapsed() {
+      try {
+        return window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1';
+      } catch (error) {
+        return false;
+      }
+    }
+
+    function saveCollapsed(collapsed) {
+      try {
+        window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, collapsed ? '1' : '0');
+      } catch (error) {
+        /* localStorage no disponible: se mantiene solo en memoria */
+      }
+    }
+
+    var collapsed = readCollapsed();
+
+    function applyState() {
+      var effective = collapsed && isDesktop();
+      document.body.classList.toggle('sidebar-collapsed', effective);
+      if (hideToggle) hideToggle.setAttribute('aria-expanded', String(!effective));
+      if (showToggle) showToggle.setAttribute('aria-expanded', String(!effective));
+    }
+
+    function setCollapsed(value) {
+      collapsed = !!value;
+      if (isDesktop()) saveCollapsed(collapsed);
+      applyState();
+    }
+
+    applyState();
+
+    if (hideToggle) {
+      hideToggle.addEventListener('click', function () { setCollapsed(true); });
+    }
+    if (showToggle) {
+      showToggle.addEventListener('click', function () { setCollapsed(false); });
+    }
+
+    if (mobileToggle) {
+      mobileToggle.addEventListener('click', function () {
+        document.body.classList.toggle('sidebar-open');
+      });
+    }
     if (backdrop) {
       backdrop.addEventListener('click', function () {
         document.body.classList.remove('sidebar-open');
       });
     }
-    document.querySelectorAll('#sidebar .nav-link').forEach(function (link) {
-      link.addEventListener('click', function () {
-        if (window.innerWidth < 992) {
-          document.body.classList.remove('sidebar-open');
-        }
+    if (sidebar) {
+      sidebar.querySelectorAll('.nav-link').forEach(function (link) {
+        link.addEventListener('click', function () {
+          if (!isDesktop()) {
+            document.body.classList.remove('sidebar-open');
+          }
+        });
       });
+    }
+
+    var onBreakpointChange = function () { applyState(); };
+    if (desktopQuery.addEventListener) {
+      desktopQuery.addEventListener('change', onBreakpointChange);
+    } else if (desktopQuery.addListener) {
+      desktopQuery.addListener(onBreakpointChange);
+    }
+  }
+
+  /* ---------------- Previsualización de imágenes de guía ---------------- */
+  function formatBytes(bytes) {
+    var n = Number(bytes) || 0;
+    if (n >= 1048576) return (n / 1048576).toFixed(1).replace('.', ',') + ' MB';
+    if (n >= 1024) return Math.round(n / 1024) + ' KB';
+    return n + ' B';
+  }
+
+  function initImagenesPreview() {
+    var input = document.getElementById('imagenes');
+    var preview = document.getElementById('imagenesPreview');
+    if (!input || !preview) return;
+
+    var OBJETIVO_BYTES = 1024 * 1024;
+    var MAXIMO_BYTES = 10 * 1024 * 1024;
+
+    input.addEventListener('change', function () {
+      preview.innerHTML = '';
+      var files = Array.prototype.slice.call(input.files || []);
+      if (!files.length) return;
+
+      var grandes = 0;
+      var excedidos = 0;
+
+      files.forEach(function (file) {
+        var item = document.createElement('div');
+        item.className = 'imagen-preview-item';
+
+        var info = document.createElement('div');
+        info.className = 'min-w-0';
+
+        var name = document.createElement('span');
+        name.className = 'imagen-name';
+        name.textContent = file.name;
+        name.title = file.name;
+
+        var meta = document.createElement('span');
+        meta.className = 'text-secondary small d-block';
+        meta.textContent = formatBytes(file.size);
+
+        info.appendChild(name);
+        info.appendChild(meta);
+        item.appendChild(info);
+
+        if (file.size > MAXIMO_BYTES) {
+          excedidos += 1;
+          var rechazo = document.createElement('span');
+          rechazo.className = 'badge text-bg-danger';
+          rechazo.textContent = 'Supera 10 MB';
+          item.appendChild(rechazo);
+        } else if (file.size > OBJETIVO_BYTES) {
+          grandes += 1;
+          var comprime = document.createElement('span');
+          comprime.className = 'badge text-bg-warning';
+          comprime.textContent = 'Se comprimirá';
+          item.appendChild(comprime);
+        }
+
+        preview.appendChild(item);
+      });
+
+      if (grandes || excedidos) {
+        var aviso = document.createElement('div');
+        aviso.className = 'alert alert-warning py-2 px-3 mt-2 mb-0 small';
+        aviso.setAttribute('role', 'alert');
+        var partes = [];
+        if (grandes) {
+          partes.push(grandes + ' imagen' + (grandes === 1 ? '' : 'es') +
+            ' supera' + (grandes === 1 ? '' : 'n') +
+            ' 1 MB y se comprimirá' + (grandes === 1 ? '' : 'n') + ' automáticamente.');
+        }
+        if (excedidos) {
+          partes.push(excedidos + ' archivo' + (excedidos === 1 ? '' : 's') +
+            ' supera' + (excedidos === 1 ? '' : 'n') +
+            ' 10 MB y será' + (excedidos === 1 ? '' : 'n') +
+            ' rechazado' + (excedidos === 1 ? '' : 's') + ' por el servidor.');
+        }
+        aviso.textContent = partes.join(' ');
+        preview.appendChild(aviso);
+      }
     });
   }
 

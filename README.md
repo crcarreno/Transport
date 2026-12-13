@@ -36,6 +36,8 @@ tarifarios propios por empresa y control de cobros/pagos con vencimientos.
 - Una sola CxC **vigente** por viaje; se puede generar explícitamente si fue anulada/eliminada.
 - Estiva del chofer tratada como **recuperable** (no reduce la utilidad).
 - **Aviso de viático duplicado**: si el chofer ya tiene viático el mismo día, se muestra el detalle y se pide confirmación antes de guardar.
+- **Imágenes de guía**: varias por viaje (JPG/JPEG/PNG/WEBP), objetivo 1 MB, compresión automática y modal en la lista.
+- **Sidebar ocultable** en escritorio con botón flotante y estado persistido en el navegador.
 - Estado de cobro, vencimiento y filtros por empresa, fecha y estado.
 
 ### Gastos

@@ -1,6 +1,17 @@
 {% extends 'base.html' %}
 {% from '_macros.html' import badge_estado, numero %}
 
+{% macro tamano_archivo(value) -%}
+{%- set n = (value or 0)|int -%}
+{%- if n >= 1048576 -%}
+{{ ('%.1f'|format(n / 1048576))|replace('.', ',') }} MB
+{%- elif n >= 1024 -%}
+{{ ('%.0f'|format(n / 1024))|replace('.', ',') }} KB
+{%- else -%}
+{{ n }} B
+{%- endif -%}
+{%- endmacro %}
+
 {% block title %}Viajes{% endblock %}
 
 {% block content %}
@@ -81,7 +92,21 @@
           <td>{{ item.ruta.nombre if item.ruta else (item.destino_texto or '—') }}</td>
           <td>{{ item.categoria.codigo if item.categoria else '—' }}</td>
           <td>{{ item.chofer.nombre if item.chofer else '—' }}</td>
-          <td>{{ item.num_guia or '—' }}</td>
+          <td class="text-nowrap">
+            {% set imagenes = imagenes_info.get(item.id) if imagenes_info else none %}
+            {% if imagenes %}
+            <button class="btn btn-sm btn-outline-secondary btn-imagenes" type="button"
+                    data-bs-toggle="modal" data-bs-target="#viajeImagenesModal{{ item.id }}"
+                    title="Ver {{ imagenes|length }} imagen{{ 'es' if imagenes|length != 1 else '' }} de la guía"
+                    aria-label="Ver {{ imagenes|length }} imagen{{ 'es' if imagenes|length != 1 else '' }} de la guía">
+              <i class="bi bi-images"></i>
+              <span class="badge text-bg-secondary ms-1">{{ imagenes|length }}</span>
+            </button>
+            {% if item.num_guia %}<span class="ms-1">{{ item.num_guia }}</span>{% endif %}
+            {% else %}
+            {{ item.num_guia or '—' }}
+            {% endif %}
+          </td>
           <td class="text-end money">{{ item.tarifa|money }}</td>
           <td class="text-end money">{{ item.estiva_total|money }}</td>
           <td class="text-end money">{{ item.total_costos|money }}</td>
@@ -134,4 +159,60 @@
     </table>
   </div>
 </div>
+
+{% for item in items %}
+{% set imagenes = imagenes_info.get(item.id) if imagenes_info else none %}
+{% if imagenes %}
+<div class="modal fade" id="viajeImagenesModal{{ item.id }}" tabindex="-1"
+     aria-labelledby="viajeImagenesModalLabel{{ item.id }}" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="viajeImagenesModalLabel{{ item.id }}">
+          <i class="bi bi-images me-1"></i> Imágenes de la guía
+          <span class="text-secondary">{{ item.num_guia or ('#' ~ item.id) }}</span>
+        </h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+      </div>
+      <div class="modal-body">
+        <div class="imagenes-grid">
+          {% for img in imagenes %}
+          <div class="imagen-card">
+            <a href="{{ url_for('viajes.ver_imagen', id=item.id, imagen_id=img.id) }}"
+               target="_blank" rel="noopener" title="Abrir imagen completa">
+              <img class="imagen-thumb"
+                   src="{{ url_for('viajes.ver_imagen', id=item.id, imagen_id=img.id) }}"
+                   alt="{{ img.original_name }}" loading="lazy">
+            </a>
+            <div class="imagen-meta">
+              <span class="imagen-name" title="{{ img.original_name }}">{{ img.original_name }}</span>
+              <span class="text-secondary small">
+                {% if img.comprimida and img.original_size != img.size %}
+                {{ tamano_archivo(img.original_size) }} → {{ tamano_archivo(img.size) }}
+                {% else %}
+                {{ tamano_archivo(img.size) }}
+                {% endif %}
+              </span>
+              {% if img.comprimida or img.supera_limite %}
+              <div class="d-flex flex-wrap gap-1 mt-1">
+                {% if img.comprimida %}<span class="badge text-bg-info">Comprimida</span>{% endif %}
+                {% if img.supera_limite %}<span class="badge text-bg-warning">Supera 1 MB</span>{% endif %}
+              </div>
+              {% endif %}
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      <div class="modal-footer">
+        <a class="btn btn-outline-primary" href="{{ url_for('viajes.editar', id=item.id, return_to=return_to) }}">
+          <i class="bi bi-pencil me-1"></i> Editar viaje
+        </a>
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cerrar</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endfor %}
 {% endblock %}

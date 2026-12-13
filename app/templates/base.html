@@ -117,6 +117,12 @@
     </nav>
 
     <div class="sidebar-footer">
+      <button class="sidebar-collapse-btn d-none d-lg-inline-flex" id="sidebarHideToggle"
+              type="button" title="Ocultar menú" aria-label="Ocultar menú"
+              aria-controls="sidebar" aria-expanded="true">
+        <i class="bi bi-chevron-double-left"></i>
+        <span>Ocultar menú</span>
+      </button>
       <div class="d-flex align-items-center gap-2 mb-2">
         <span class="avatar">{{ (current_user.nombre or current_user.username or 'U')[0]|upper }}</span>
         <div class="small lh-sm">
@@ -133,6 +139,12 @@
   </aside>
 
   <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+
+  <button class="sidebar-show-btn" id="sidebarShowToggle" type="button"
+          title="Mostrar menú" aria-label="Mostrar menú"
+          aria-controls="sidebar" aria-expanded="true">
+    <i class="bi bi-list"></i>
+  </button>
 
   <main class="app-main">
     <div class="container-fluid py-4 px-3 px-md-4">

@@ -1,6 +1,17 @@
 {% extends 'base.html' %}
 {% from '_macros.html' import field, textarea %}
 
+{% macro tamano_archivo(value) -%}
+{%- set n = (value or 0)|int -%}
+{%- if n >= 1048576 -%}
+{{ ('%.1f'|format(n / 1048576))|replace('.', ',') }} MB
+{%- elif n >= 1024 -%}
+{{ ('%.0f'|format(n / 1024))|replace('.', ',') }} KB
+{%- else -%}
+{{ n }} B
+{%- endif -%}
+{%- endmacro %}
+
 {% set editing = viaje.id is not none %}
 {% block title %}{{ 'Editar' if editing else 'Nuevo' }} viaje{% endblock %}
 
@@ -41,7 +52,7 @@
   {% endif %}
 {% endif %}
 
-<form method="post" id="viajeForm" class="panel"
+<form method="post" id="viajeForm" class="panel" enctype="multipart/form-data"
       data-rutas-url="{{ url_for('api.rutas') }}"
       data-tarifa-url="{{ url_for('api.tarifa') }}"
       data-categorias-url="{{ url_for('api.categorias') }}"
@@ -152,6 +163,21 @@
       {{ textarea('notas', 'Notas', viaje.notas, rows=2, col='col-md-9') }}
     </div>
 
+    <h2 class="section-title mb-3">Guía / imágenes</h2>
+    <div class="row g-3 mb-4">
+      <div class="col-12">
+        <label class="form-label" for="imagenes">Imágenes de la guía</label>
+        <input class="form-control" type="file" id="imagenes" name="imagenes"
+               accept=".jpg,.jpeg,.png,.webp,image/*" multiple>
+        <div class="form-text">
+          Formatos permitidos: JPG, JPEG, PNG o WEBP. Objetivo 1 MB por imagen y máximo
+          10 MB por archivo. Si una imagen no baja de 1 MB, se guarda la mejor versión y se avisa. Las imágenes grandes se comprimen automáticamente.
+        </div>
+        <div class="form-text text-secondary">Puede seleccionar varias imágenes a la vez.</div>
+        <div id="imagenesPreview" class="imagenes-preview mt-2"></div>
+      </div>
+    </div>
+
     <h2 class="section-title mb-3">Resumen</h2>
     <div class="calc-resumen">
       <div class="calc-row"><span>Tarifa</span><span class="money" id="calc_tarifa">$0,00</span></div>
@@ -168,6 +194,54 @@
     </button>
   </div>
 </form>
+
+{% if editing and viaje.imagenes %}
+{% set edit_return = url_for('viajes.editar', id=viaje.id, return_to=return_to) if return_to else url_for('viajes.editar', id=viaje.id) %}
+<div class="panel mb-4">
+  <div class="panel-header">
+    <h2 class="panel-title"><i class="bi bi-images me-1"></i> Imágenes guardadas de la guía</h2>
+    <span class="badge text-bg-secondary">{{ viaje.imagenes|length }}</span>
+  </div>
+  <div class="panel-body">
+    <div class="imagenes-grid">
+      {% for img in viaje.imagenes %}
+      <div class="imagen-card">
+        <a href="{{ url_for('viajes.ver_imagen', id=viaje.id, imagen_id=img.id) }}"
+           target="_blank" rel="noopener">
+          <img class="imagen-thumb"
+               src="{{ url_for('viajes.ver_imagen', id=viaje.id, imagen_id=img.id) }}"
+               alt="{{ img.original_name }}" loading="lazy">
+        </a>
+        <div class="imagen-meta">
+          <span class="imagen-name" title="{{ img.original_name }}">{{ img.original_name }}</span>
+          <span class="text-secondary small">
+            {% if img.comprimida and img.original_size != img.size %}
+            {{ tamano_archivo(img.original_size) }} → {{ tamano_archivo(img.size) }}
+            {% else %}
+            {{ tamano_archivo(img.size) }}
+            {% endif %}
+          </span>
+          {% if img.comprimida or img.supera_limite %}
+          <div class="d-flex flex-wrap gap-1 mt-1">
+            {% if img.comprimida %}<span class="badge text-bg-info">Comprimida</span>{% endif %}
+            {% if img.supera_limite %}<span class="badge text-bg-warning">Supera 1 MB</span>{% endif %}
+          </div>
+          {% endif %}
+        </div>
+        <form class="mt-2" method="post"
+              action="{{ url_for('viajes.eliminar_imagen', id=viaje.id, imagen_id=img.id) }}"
+              onsubmit='return confirm({{ ("¿Eliminar la imagen «" ~ img.original_name ~ "»?")|tojson }});'>
+          <input type="hidden" name="return_to" value="{{ edit_return }}">
+          <button class="btn btn-sm btn-outline-danger w-100" type="submit">
+            <i class="bi bi-trash me-1"></i> Eliminar
+          </button>
+        </form>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endif %}
 
 <div class="modal fade" id="pctMismatchModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered">

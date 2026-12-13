@@ -7,7 +7,13 @@ from werkzeug.exceptions import HTTPException
 from app.config import Config
 from app.extensions import db, login_manager, migrate
 from app.logging_db import registrar_log
-from app.utils import format_date, format_date_input, format_money, parse_date
+from app.utils import (
+    format_date,
+    format_date_input,
+    format_file_size,
+    format_money,
+    parse_date,
+)
 from app.version import get_version_info
 
 
@@ -66,6 +72,7 @@ def create_app(config_class=Config):
     app.jinja_env.filters["fecha"] = format_date
     app.jinja_env.filters["fecha_input"] = format_date_input
     app.jinja_env.globals["parse_date"] = parse_date
+    app.jinja_env.globals["tamano_archivo"] = format_file_size
 
     @app.get("/version")
     def app_version():
@@ -78,6 +85,10 @@ def create_app(config_class=Config):
     @app.errorhandler(404)
     def not_found(error):
         return render_template("errors/404.html"), 404
+
+    @app.errorhandler(413)
+    def request_entity_too_large(error):
+        return render_template("errors/413.html"), 413
 
     def _registrar_error(error):
         if getattr(g, "_error_logged", False):

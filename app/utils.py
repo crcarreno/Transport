@@ -88,5 +88,17 @@ def format_date_input(value):
     return value.strftime("%Y-%m-%d")
 
 
+def format_file_size(value):
+    try:
+        size = int(value or 0)
+    except (TypeError, ValueError):
+        size = 0
+    if size >= 1024 * 1024:
+        return f"{size / (1024 * 1024):.1f} MB".replace(".", ",")
+    if size >= 1024:
+        return f"{round(size / 1024)} KB"
+    return f"{size} B"
+
+
 def truthy(value):
     return str(value).strip().lower() in {"1", "true", "on", "yes", "si", "sí"}
