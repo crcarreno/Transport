@@ -11,6 +11,7 @@ from app.services import (
     top_deudores,
     vencimientos_vencidos,
 )
+from app.version import get_version_info
 
 bp = Blueprint("dashboard", __name__)
 
@@ -50,4 +51,5 @@ def index():
         vencimientos_30=proximos_vencimientos(30),
         vencidos=vencimientos_vencidos(),
         top_empresas=top_deudores(5),
+        version_info=get_version_info(),
     )

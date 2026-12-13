@@ -42,13 +42,14 @@ def seed_admin(username, password):
 
     usuario = Usuario.query.filter_by(username=username).first()
     if usuario is None:
-        usuario = Usuario(username=username, nombre="Administrador")
+        usuario = Usuario(username=username, nombre="Administrador", rol="admin")
         usuario.set_password(password)
         db.session.add(usuario)
         click.echo(f"Usuario '{username}' creado.")
     else:
         usuario.set_password(password)
         usuario.nombre = usuario.nombre or "Administrador"
+        usuario.rol = "admin"
         usuario.activo = True
         click.echo(f"Usuario '{username}' actualizado.")
     db.session.commit()

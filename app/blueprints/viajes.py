@@ -15,7 +15,7 @@ from app.services import (
     tarifa_para,
 )
 from app.urls import current_return, safe_return
-from app.utils import parse_date, parse_decimal, parse_int
+from app.utils import format_date, format_money, parse_date, parse_decimal, parse_int
 
 bp = Blueprint("viajes", __name__)
 
@@ -25,6 +25,29 @@ _DOC_TO_VIAJE = {"pagado": "cobrado", "parcial": "parcial", "pendiente": "pendie
 
 def _money(value):
     return (value or Decimal("0")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def _aviso_viatico_dia(viaje):
+    if not viaje.chofer_id or not viaje.viatico or viaje.viatico <= 0:
+        return
+
+    otros = Viaje.query.filter(
+        Viaje.chofer_id == viaje.chofer_id,
+        Viaje.fecha == viaje.fecha,
+        Viaje.viatico > 0,
+        Viaje.id != viaje.id,
+    ).all()
+    if not otros:
+        return
+
+    total = sum((otro.viatico or Decimal("0") for otro in otros), Decimal("0"))
+    flash(
+        "Aviso: ya existe un viático de "
+        f"{format_money(total)} para este chofer el {format_date(viaje.fecha)}. "
+        "El viático diario normal es $5; si es un viaje adicional no repitas los "
+        "$5. Después de las 6 PM puedes asignar $3 extra.",
+        "warning",
+    )
 
 
 def _viaje_from_form(viaje):
@@ -106,6 +129,7 @@ def _save(viaje, message):
                 viaje.fecha_cobro = None
         db.session.commit()
         flash(message, "success")
+        _aviso_viatico_dia(viaje)
         return True
     except IntegrityError:
         db.session.rollback()

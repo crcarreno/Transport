@@ -3,9 +3,9 @@ from flask_login import login_required
 from sqlalchemy import or_
 
 from app.extensions import db
-from app.models import Categoria, Empresa, Ruta, Tarifa
+from app.models import Categoria, Empresa, Ruta, Tarifa, Viaje
 from app.services import tarifa_para
-from app.utils import parse_int
+from app.utils import parse_date, parse_int
 
 bp = Blueprint("api", __name__, url_prefix="/api")
 
@@ -83,6 +83,45 @@ def empresas():
         query = query.filter(Empresa.nombre.ilike(f"%{texto}%"))
     items = query.order_by(Empresa.nombre).limit(20).all()
     return jsonify([{"id": empresa.id, "nombre": empresa.nombre} for empresa in items])
+
+
+@bp.route("/viatico-dia")
+@login_required
+def viatico_dia():
+    chofer_id = parse_int(request.args.get("chofer_id"))
+    fecha = parse_date(request.args.get("fecha"))
+    viaje_id = parse_int(request.args.get("viaje_id"))
+
+    if not chofer_id or fecha is None:
+        return jsonify({"total": 0.0, "cantidad": 0, "viajes": []})
+
+    query = Viaje.query.filter(
+        Viaje.chofer_id == chofer_id,
+        Viaje.fecha == fecha,
+        Viaje.viatico > 0,
+    )
+    if viaje_id:
+        query = query.filter(Viaje.id != viaje_id)
+
+    viajes = query.order_by(Viaje.id).all()
+
+    items = []
+    total = 0.0
+    for viaje in viajes:
+        viatico = float(viaje.viatico or 0)
+        total += viatico
+        empresa = viaje.empresa.nombre if viaje.empresa else None
+        ruta = viaje.ruta.nombre if viaje.ruta else viaje.destino_texto
+        items.append(
+            {
+                "id": viaje.id,
+                "empresa": empresa or "Sin empresa",
+                "ruta": ruta or "Sin ruta",
+                "viatico": viatico,
+            }
+        )
+
+    return jsonify({"total": total, "cantidad": len(items), "viajes": items})
 
 
 @bp.route("/categorias")

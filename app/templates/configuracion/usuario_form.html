@@ -1,0 +1,67 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import field, checkbox %}
+
+{% block title %}{{ 'Editar' if not crear else 'Nuevo' }} usuario{% endblock %}
+
+{% block content %}
+{% set editing = usuario.id is not none %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <div>
+    <h1 class="h3 mb-1">{{ 'Editar usuario' if editing else 'Nuevo usuario' }}</h1>
+    <p class="text-secondary mb-0">Datos de acceso, rol y estado.</p>
+  </div>
+  <a class="btn btn-outline-secondary" href="{{ url_for('configuracion.usuarios') }}">
+    <i class="bi bi-arrow-left me-1"></i> Volver
+  </a>
+</div>
+
+{% if editing and usuario.id == current_user.id %}
+<div class="alert alert-info">
+  Estás editando tu propio usuario. No puedes desactivarlo ni quitarle el rol de administrador si eres el último admin activo.
+</div>
+{% endif %}
+
+<form method="post" class="panel">
+  <div class="panel-body">
+    <div class="row g-3">
+      {{ field('username', 'Usuario', usuario.username, required=True, col='col-md-6', placeholder='Ej: jperez') }}
+      {{ field('nombre', 'Nombre completo', usuario.nombre, required=True, col='col-md-6') }}
+      <div class="col-md-6">
+        <label class="form-label" for="rol">Rol <span class="text-danger">*</span></label>
+        <select class="form-select" id="rol" name="rol" required>
+          {% for rol in roles %}
+          <option value="{{ rol }}" {% if usuario.rol == rol %}selected{% endif %}>
+            {{ 'Administrador' if rol == 'admin' else 'Operador' }}
+          </option>
+          {% endfor %}
+        </select>
+        <div class="form-text">Admin accede a Configuración; operador solo a módulos operativos.</div>
+      </div>
+      <div class="col-md-6 d-flex align-items-end">
+        {{ checkbox('activo', 'Usuario activo', usuario.activo if usuario.id is not none else True) }}
+      </div>
+
+      <div class="col-12"><hr class="my-1"></div>
+
+      <div class="col-md-6">
+        <label class="form-label" for="password">
+          Contraseña {% if not editing %}<span class="text-danger">*</span>{% endif %}
+        </label>
+        <input class="form-control" type="password" id="password" name="password"
+               autocomplete="new-password" {% if not editing %}required{% endif %}>
+        <div class="form-text">{% if editing %}Déjala vacía para conservar la actual.{% endif %} Mínimo 6 caracteres.</div>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label" for="password_confirm">Confirmar contraseña</label>
+        <input class="form-control" type="password" id="password_confirm" name="password_confirm" autocomplete="new-password">
+      </div>
+    </div>
+  </div>
+  <div class="panel-header border-top border-bottom-0 justify-content-end">
+    <a class="btn btn-outline-secondary" href="{{ url_for('configuracion.usuarios') }}">Cancelar</a>
+    <button class="btn btn-primary" type="submit">
+      <i class="bi bi-check2 me-1"></i> {{ 'Guardar cambios' if editing else 'Crear usuario' }}
+    </button>
+  </div>
+</form>
+{% endblock %}

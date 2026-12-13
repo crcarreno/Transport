@@ -45,6 +45,8 @@
       data-rutas-url="{{ url_for('api.rutas') }}"
       data-tarifa-url="{{ url_for('api.tarifa') }}"
       data-categorias-url="{{ url_for('api.categorias') }}"
+      data-viatico-dia-url="{{ url_for('api.viatico_dia') }}"
+      data-viaje-id="{{ viaje.id or '' }}"
       data-selected-categoria="{{ viaje.categoria_id or '' }}"
       data-editing="{{ '1' if editing else '0' }}">
   <input type="hidden" name="return_to" value="{{ return_to or '' }}">
@@ -142,6 +144,7 @@
     <div class="row g-3 mb-4">
       {{ field('peaje', 'Peaje', viaje.peaje if viaje.peaje is not none else '0.00', type='number', step='0.01', min_value=0, col='col-6 col-md-2') }}
       {{ field('viatico', 'Viático', viaje.viatico if viaje.viatico is not none else '0.00', type='number', step='0.01', min_value=0, col='col-6 col-md-2') }}
+      <div id="viaticoDiaAlerta" class="alert alert-warning mt-2 d-none" role="alert"></div>
       {{ field('otros_gastos', 'Otros gastos', viaje.otros_gastos if viaje.otros_gastos is not none else '0.00', type='number', step='0.01', min_value=0, col='col-6 col-md-2') }}
       {{ field('estiva_chofer', 'Estiva chofer (recuperable)', viaje.estiva_chofer if viaje.estiva_chofer is not none else '0.00', type='number', step='0.01', min_value=0, col='col-6 col-md-2') }}
       {{ field('estiba_ayudante', 'Estiba ayudante (recuperable)', viaje.estiba_ayudante if viaje.estiba_ayudante is not none else '0.00', type='number', step='0.01', min_value=0, col='col-6 col-md-2') }}
@@ -181,6 +184,25 @@
       </div>
       <div class="modal-footer">
         <button class="btn btn-primary" type="button" data-bs-dismiss="modal">Entendido</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="viaticoConfirmModal" tabindex="-1" aria-hidden="true" aria-labelledby="viaticoConfirmTitulo">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="viaticoConfirmTitulo">Viático duplicado</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+      </div>
+      <div class="modal-body">
+        <div id="viaticoConfirmTexto"></div>
+        <p class="fw-semibold mt-2 mb-0">¿Deseas guardar igualmente?</p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline-secondary" type="button" id="viaticoConfirmNo" data-bs-dismiss="modal">No, volver</button>
+        <button class="btn btn-primary" type="button" id="viaticoConfirmSi">Sí, guardar</button>
       </div>
     </div>
   </div>

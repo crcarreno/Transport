@@ -23,6 +23,11 @@ class Usuario(UserMixin, db.Model):
     password_hash = db.Column(db.String(255), nullable=False)
     nombre = db.Column(db.String(120), nullable=False)
     activo = db.Column(db.Boolean, default=True, nullable=False)
+    rol = db.Column(
+        db.Enum("admin", "operador", name="usuario_rol"),
+        default="operador",
+        nullable=False,
+    )
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
 
     def set_password(self, password):
@@ -35,12 +40,47 @@ class Usuario(UserMixin, db.Model):
     def is_active(self):
         return bool(self.activo)
 
+    @property
+    def is_admin(self):
+        return self.rol == "admin"
+
     def to_dict(self):
         return {
             "id": self.id,
             "username": self.username,
             "nombre": self.nombre,
+            "rol": self.rol,
             "activo": self.activo,
+        }
+
+
+class LogSistema(db.Model):
+    __tablename__ = "logs_sistema"
+
+    id = db.Column(db.Integer, primary_key=True)
+    fecha = db.Column(
+        db.DateTime, default=datetime.utcnow, nullable=False, index=True
+    )
+    nivel = db.Column(db.String(20), nullable=False, index=True)
+    logger = db.Column(db.String(100))
+    mensaje = db.Column(db.Text, nullable=False)
+    ruta = db.Column(db.String(255))
+    metodo = db.Column(db.String(10))
+    usuario = db.Column(db.String(80))
+    ip = db.Column(db.String(45))
+    traceback = db.Column(db.Text)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "fecha": _date(self.fecha),
+            "nivel": self.nivel,
+            "logger": self.logger,
+            "mensaje": self.mensaje,
+            "ruta": self.ruta,
+            "metodo": self.metodo,
+            "usuario": self.usuario,
+            "ip": self.ip,
         }
 
 

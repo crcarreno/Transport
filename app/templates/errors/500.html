@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+
+{% block title %}Error del sistema{% endblock %}
+
+{% block content %}
+<div class="panel">
+  <div class="panel-body text-center py-5">
+    <i class="bi bi-exclamation-octagon fs-1 text-danger d-block mb-3"></i>
+    <h1 class="h4">Ocurrió un error</h1>
+    <p class="text-secondary">
+      El error quedó registrado. Un administrador puede revisarlo en
+      <strong>Configuración → Logs</strong>.
+    </p>
+    <a class="btn btn-primary" href="{{ url_for('dashboard.index') }}">Volver al dashboard</a>
+  </div>
+</div>
+{% endblock %}

@@ -1,10 +1,14 @@
 import os
+import traceback
 
-from flask import Flask
+from flask import Flask, g, jsonify, render_template, request
+from werkzeug.exceptions import HTTPException
 
 from app.config import Config
 from app.extensions import db, login_manager, migrate
+from app.logging_db import registrar_log
 from app.utils import format_date, format_date_input, format_money, parse_date
+from app.version import get_version_info
 
 
 def create_app(config_class=Config):
@@ -34,6 +38,7 @@ def create_app(config_class=Config):
     from app.blueprints.auth import bp as auth_bp
     from app.blueprints.balances import bp as balances_bp
     from app.blueprints.catalogos import bp as catalogos_bp
+    from app.blueprints.configuracion import bp as configuracion_bp
     from app.blueprints.cuentas import bp as cuentas_bp
     from app.blueprints.dashboard import bp as dashboard_bp
     from app.blueprints.gastos import bp as gastos_bp
@@ -50,6 +55,7 @@ def create_app(config_class=Config):
     app.register_blueprint(balances_bp)
     app.register_blueprint(reportes_bp)
     app.register_blueprint(sueldos_bp)
+    app.register_blueprint(configuracion_bp)
     app.register_blueprint(api_bp)
 
     from app.cli import register_cli
@@ -60,5 +66,42 @@ def create_app(config_class=Config):
     app.jinja_env.filters["fecha"] = format_date
     app.jinja_env.filters["fecha_input"] = format_date_input
     app.jinja_env.globals["parse_date"] = parse_date
+
+    @app.get("/version")
+    def app_version():
+        return jsonify(get_version_info())
+
+    @app.errorhandler(403)
+    def forbidden(error):
+        return render_template("errors/403.html"), 403
+
+    @app.errorhandler(404)
+    def not_found(error):
+        return render_template("errors/404.html"), 404
+
+    def _registrar_error(error):
+        if getattr(g, "_error_logged", False):
+            return
+        g._error_logged = True
+        registrar_log(
+            "ERROR",
+            f"{type(error).__name__}: {error}",
+            logger="app",
+            ruta=request.path,
+            metodo=request.method,
+            traceback=traceback.format_exc(),
+        )
+
+    @app.errorhandler(500)
+    def internal_error(error):
+        _registrar_error(error)
+        return render_template("errors/500.html"), 500
+
+    @app.errorhandler(Exception)
+    def unhandled_exception(error):
+        if isinstance(error, HTTPException):
+            return error
+        _registrar_error(error)
+        return render_template("errors/500.html"), 500
 
     return app

@@ -1,0 +1,45 @@
+{% extends 'base.html' %}
+
+{% block title %}Permisos{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <div>
+    <h1 class="h3 mb-1">Permisos</h1>
+    <p class="text-secondary mb-0">Roles básicos. Los bloqueos por módulo se agregarán más adelante.</p>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="table-responsive">
+    <table class="table table-app align-middle">
+      <thead>
+        <tr>
+          <th>Módulo</th>
+          <th class="text-center">Admin</th>
+          <th class="text-center">Operador</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for modulo in ['Dashboard', 'Viajes', 'Gastos', 'Sueldos', 'Por cobrar', 'Por pagar', 'Pagos', 'Balances', 'Reportes', 'Catálogos'] %}
+        <tr>
+          <td>{{ modulo }}</td>
+          <td class="text-center text-success"><i class="bi bi-check-circle-fill"></i></td>
+          <td class="text-center text-success"><i class="bi bi-check-circle-fill"></i></td>
+        </tr>
+        {% endfor %}
+        <tr>
+          <td><strong>Configuración</strong> (Logs, Usuarios, Permisos)</td>
+          <td class="text-center text-success"><i class="bi bi-check-circle-fill"></i></td>
+          <td class="text-center text-secondary"><i class="bi bi-dash-circle"></i></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="alert alert-info mt-3 mb-0">
+  Por ahora solo Configuración está restringida a administradores. Los demás módulos están disponibles
+  para ambos roles; los permisos por módulo/acción se implementarán en una siguiente etapa.
+</div>
+{% endblock %}

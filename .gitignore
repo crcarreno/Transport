@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+*.db
+instance/
+migrations/__pycache__/
+.pytest_cache/
+.idea/
+config.json
+graphify-out/
+dist/
+build/
+*.zip
+/scripts/

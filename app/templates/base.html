@@ -17,7 +17,7 @@
     <i class="bi bi-list fs-5"></i>
   </button>
   <a class="topbar-brand" href="{{ url_for('dashboard.index') }}">
-    <i class="bi bi-truck me-1"></i>Transporte
+    <span class="topbar-brand-icon">{% include '_brand_icon.html' %}</span>Transporte
   </a>
   <span class="text-white-50 small text-truncate" style="max-width:120px">{{ current_user.nombre }}</span>
 </header>
@@ -25,7 +25,7 @@
 <div class="app-shell">
   <aside class="sidebar" id="sidebar">
     <a class="sidebar-brand" href="{{ url_for('dashboard.index') }}">
-      <span class="sidebar-brand-icon"><i class="bi bi-truck"></i></span>
+      <span class="sidebar-brand-icon">{% include '_brand_icon.html' %}</span>
       <span>
         <strong>Transporte</strong>
         <small class="d-block">Contabilidad</small>
@@ -89,6 +89,31 @@
       <a class="nav-link {{ 'active' if ep.startswith('catalogos.costo') else '' }}" href="{{ url_for('catalogos.costos_fijos') }}">
         <i class="bi bi-calendar-check"></i> Costos fijos
       </a>
+
+      {% if current_user.is_admin %}
+      <div class="sidebar-heading">Configuración</div>
+      <a class="nav-link d-flex align-items-center {{ 'active' if ep.startswith('configuracion.') else '' }}"
+         data-bs-toggle="collapse" href="#menuConfig" role="button"
+         aria-expanded="{{ 'true' if ep.startswith('configuracion.') else 'false' }}"
+         aria-controls="menuConfig">
+        <i class="bi bi-gear"></i> Configuración
+        <i class="bi bi-chevron-down ms-auto small"></i>
+      </a>
+      <div class="collapse {{ 'show' if ep.startswith('configuracion.') else '' }}" id="menuConfig">
+        <a class="nav-link ps-4 {{ 'active' if ep == 'configuracion.logs' else '' }}"
+           href="{{ url_for('configuracion.logs') }}">
+          <i class="bi bi-journal-text"></i> Logs
+        </a>
+        <a class="nav-link ps-4 {{ 'active' if ep.startswith('configuracion.usuario') else '' }}"
+           href="{{ url_for('configuracion.usuarios') }}">
+          <i class="bi bi-people"></i> Usuarios
+        </a>
+        <a class="nav-link ps-4 {{ 'active' if ep == 'configuracion.permisos' else '' }}"
+           href="{{ url_for('configuracion.permisos') }}">
+          <i class="bi bi-shield-lock"></i> Permisos
+        </a>
+      </div>
+      {% endif %}
     </nav>
 
     <div class="sidebar-footer">

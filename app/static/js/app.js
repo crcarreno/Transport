@@ -484,6 +484,140 @@
       chofer.addEventListener('change', function () { aplicarPctPorDefecto(true); });
     }
 
+    /* ---------------- Aviso de viático duplicado ---------------- */
+    var fechaEl = document.getElementById('fecha');
+    var viaticoEl = document.getElementById('viatico');
+    var viaticoDiaUrl = form.dataset.viaticoDiaUrl || '/api/viatico-dia';
+    var viajeId = form.dataset.viajeId || '';
+    var viaticoAlerta = document.getElementById('viaticoDiaAlerta');
+    var viaticoModalEl = document.getElementById('viaticoConfirmModal');
+    var viaticoConfirmTexto = document.getElementById('viaticoConfirmTexto');
+    var viaticoConfirmSi = document.getElementById('viaticoConfirmSi');
+    var viaticoEstado = { total: 0, cantidad: 0, viajes: [] };
+
+    function fechaCorta(valor) {
+      var partes = String(valor || '').split('-');
+      if (partes.length === 3) {
+        return partes[2] + '/' + partes[1] + '/' + partes[0];
+      }
+      return valor || '';
+    }
+
+    function listaViatico(viajes) {
+      var filas = (viajes || []).map(function (item) {
+        var detalle = [item.empresa, item.ruta]
+          .filter(Boolean)
+          .map(escapeHtml)
+          .join(' · ');
+        return '<li>' + detalle + ' — ' + escapeHtml(formatMoney(item.viatico)) + '</li>';
+      }).join('');
+      return filas ? '<ul class="mb-2 ps-3">' + filas + '</ul>' : '';
+    }
+
+    function detalleViatico(estado) {
+      return 'Ya se registró <strong>' + escapeHtml(formatMoney(estado.total)) +
+        '</strong> de viático para este chofer el <strong>' +
+        escapeHtml(fechaCorta(fechaEl ? fechaEl.value : '')) + '</strong>:' +
+        listaViatico(estado.viajes) +
+        '<div class="small">El viático diario normal es $5. Si es un viaje adicional, no repitas los $5. ' +
+        'Si es después de las 6 PM, puedes asignar $3 extra.</div>';
+    }
+
+    function mostrarAlertaViatico() {
+      if (!viaticoAlerta) return;
+      if (viaticoEstado.total > 0) {
+        viaticoAlerta.innerHTML = detalleViatico(viaticoEstado);
+        viaticoAlerta.classList.remove('d-none');
+      } else {
+        viaticoAlerta.innerHTML = '';
+        viaticoAlerta.classList.add('d-none');
+      }
+    }
+
+    function consultarViaticoDia() {
+      var choferId = chofer ? chofer.value : '';
+      var fecha = fechaEl ? fechaEl.value : '';
+      if (!choferId || !fecha) {
+        viaticoEstado = { total: 0, cantidad: 0, viajes: [] };
+        mostrarAlertaViatico();
+        return Promise.resolve(viaticoEstado);
+      }
+
+      var url = new URL(viaticoDiaUrl, window.location.origin);
+      url.searchParams.set('chofer_id', choferId);
+      url.searchParams.set('fecha', fecha);
+      if (viajeId) url.searchParams.set('viaje_id', viajeId);
+
+      return fetch(url.toString(), { headers: { 'Accept': 'application/json' } })
+        .then(function (response) {
+          return response.ok ? response.json() : { total: 0, cantidad: 0, viajes: [] };
+        })
+        .then(function (data) {
+          viaticoEstado = {
+            total: Number(data && data.total) || 0,
+            cantidad: Number(data && data.cantidad) || 0,
+            viajes: (data && data.viajes) || []
+          };
+          mostrarAlertaViatico();
+          return viaticoEstado;
+        })
+        .catch(function () {
+          viaticoEstado = { total: 0, cantidad: 0, viajes: [] };
+          mostrarAlertaViatico();
+          return viaticoEstado;
+        });
+    }
+
+    function abrirViaticoModal(estado) {
+      if (!viaticoModalEl || !(window.bootstrap && window.bootstrap.Modal)) {
+        form.dataset.viaticoConfirmado = '1';
+        form.submit();
+        return;
+      }
+      if (viaticoConfirmTexto) viaticoConfirmTexto.innerHTML = detalleViatico(estado);
+      window.bootstrap.Modal.getOrCreateInstance(viaticoModalEl).show();
+    }
+
+    var consultarViaticoDebounced = debounce(consultarViaticoDia, 300);
+    if (chofer) chofer.addEventListener('change', consultarViaticoDebounced);
+    if (fechaEl) fechaEl.addEventListener('change', consultarViaticoDebounced);
+
+    form.addEventListener('submit', function (event) {
+      if (form.dataset.viaticoConfirmado === '1') return;
+
+      var choferId = chofer ? chofer.value : '';
+      var fecha = fechaEl ? fechaEl.value : '';
+      var montoViatico = viaticoEl ? parseNumber(viaticoEl.value) : 0;
+      if (montoViatico <= 0 || !choferId || !fecha) return;
+
+      event.preventDefault();
+      if (form.dataset.viaticoConsultando === '1') return;
+      form.dataset.viaticoConsultando = '1';
+
+      consultarViaticoDia().then(function (estado) {
+        form.dataset.viaticoConsultando = '0';
+        if (estado && estado.total > 0) {
+          abrirViaticoModal(estado);
+        } else {
+          form.dataset.viaticoConfirmado = '1';
+          form.submit();
+        }
+      });
+    });
+
+    if (viaticoConfirmSi) {
+      viaticoConfirmSi.addEventListener('click', function () {
+        form.dataset.viaticoConfirmado = '1';
+        var modal = window.bootstrap && window.bootstrap.Modal
+          ? window.bootstrap.Modal.getInstance(viaticoModalEl)
+          : null;
+        if (modal) modal.hide();
+        form.submit();
+      });
+    }
+
+    consultarViaticoDia();
+
     aplicarPctPorDefecto(false);
     cargarCategorias(selectedCategoria);
     recalcular();

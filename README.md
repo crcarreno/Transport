@@ -35,6 +35,7 @@ tarifarios propios por empresa y control de cobros/pagos con vencimientos.
 - Generación automática de la **cuenta por cobrar** del viaje (`tarifa + estiva`).
 - Una sola CxC **vigente** por viaje; se puede generar explícitamente si fue anulada/eliminada.
 - Estiva del chofer tratada como **recuperable** (no reduce la utilidad).
+- **Aviso de viático duplicado**: si el chofer ya tiene viático el mismo día, se muestra el detalle y se pide confirmación antes de guardar.
 - Estado de cobro, vencimiento y filtros por empresa, fecha y estado.
 
 ### Gastos
@@ -90,6 +91,29 @@ tarifarios propios por empresa y control de cobros/pagos con vencimientos.
 ### Importador de datos
 - `scripts/import_html.py` importa datos desde los HTML exportados de Google Sheets.
 - Soporta `--dry-run` (no escribe) y `--reset` (solo datos marcados como importados).
+
+### Configuración
+- Menú desplegable **Configuración** (solo administradores):
+  - **Logs**: errores, inicios de sesión y acciones de usuarios, con filtros, paginación,
+    detalle de traceback y limpieza por antigüedad.
+  - **Usuarios**: crear, editar, activar/desactivar, resetear contraseña y eliminar.
+  - **Permisos**: roles básicos `admin` / `operador`.
+- `admin` accede a todo; `operador` a los módulos operativos (Configuración queda restringida).
+
+### Versionamiento y builds
+- La versión y el build viven en `version.json` y se muestran en el **dashboard**.
+- Endpoint público `GET /version` para comparar local vs. producción.
+- Antes de subir cambios:
+
+```bash
+python scripts/bump_version.py              # incrementa build
+python scripts/bump_version.py --part patch # 1.1.0 -> 1.1.1
+python scripts/bump_version.py --part minor # 1.1.0 -> 1.2.0
+```
+
+- GitHub Actions (`.github/workflows/build.yml`) valida y publica un artifact
+  `transporte-v<version>-build<build>.zip` en cada push a `main`/`master`.
+- Se puede sobrescribir la versión mostrada con las variables `APP_VERSION` y `APP_BUILD`.
 
 ---
 
@@ -261,16 +285,21 @@ app/
   models.py          modelos de datos
   services.py        reglas de negocio y cálculos
   urls.py            utilidades de filtros/return_to
+  logging_db.py      registro de logs en MySQL
+  security.py        decorador admin_required
+  version.py         lectura de versión/build
   cli.py             comandos seed-admin y seed-catalogos
   pdf_sueldos.py     generación de PDF con ReportLab
-  blueprints/        auth, dashboard, catalogos, viajes, gastos, cuentas,
-                     balances, reportes, api, sueldos
+  blueprints/        auth, dashboard, catalogos, configuracion, viajes,
+                     gastos, cuentas, balances, reportes, api, sueldos
   templates/         vistas Jinja2 por módulo
   static/            CSS/JS
 migrations/          migraciones Alembic
-scripts/             importador de HTML
+scripts/             importador de HTML y bump_version.py
 tests/               pruebas unittest
 .ai/                 protocolo y memoria del proyecto
+.github/workflows/   build y artifact de GitHub
+version.json         versión y número de build
 .env.example         variables de entorno de ejemplo
 run.py               punto de entrada
 requirements.txt     dependencias
@@ -298,6 +327,9 @@ requirements.txt     dependencias
 - **Anulaciones**: baja lógica con motivo; no afectan saldos ni reportes.
 - **Vencimiento manual**: se conserva aunque se edite el viaje/gasto.
 - **Filtros**: se mantienen al editar/volver mediante `return_to`.
+- **Usuarios y roles**: `admin` (todo) y `operador` (módulos operativos). Configuración es solo admin.
+- **Logs**: errores, login y acciones de usuarios se guardan en MySQL y se consultan desde Configuración.
+- **Versión/build**: visible en dashboard y en `GET /version`; se incrementa antes de subir a GitHub.
 
 ---
 
@@ -311,6 +343,9 @@ flask db check
 # Usuarios / catálogos iniciales
 flask seed-admin
 flask seed-catalogos
+
+# Versión / build antes de subir a GitHub
+python scripts/bump_version.py
 
 # Importación
 python scripts/import_html.py --dry-run

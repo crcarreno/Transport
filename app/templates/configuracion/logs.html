@@ -1,0 +1,138 @@
+{% extends 'base.html' %}
+
+{% block title %}Logs del sistema{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <div>
+    <h1 class="h3 mb-1">Logs del sistema</h1>
+    <p class="text-secondary mb-0">Errores, inicios de sesión y acciones de usuarios.</p>
+  </div>
+  <span class="badge text-bg-light border">{{ pagination.total }} registro(s)</span>
+</div>
+
+<div class="panel mb-3">
+  <div class="panel-body">
+    <form class="row g-2 align-items-end" method="get" action="{{ url_for('configuracion.logs') }}">
+      <div class="col-6 col-lg-2">
+        <label class="form-label" for="nivel">Nivel</label>
+        <select class="form-select" id="nivel" name="nivel">
+          <option value="">Todos</option>
+          {% for opcion in niveles %}
+          <option value="{{ opcion }}" {% if nivel == opcion %}selected{% endif %}>{{ opcion }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-6 col-lg-3">
+        <label class="form-label" for="q">Buscar</label>
+        <input class="form-control" type="text" id="q" name="q" value="{{ q }}" placeholder="Mensaje, ruta, usuario...">
+      </div>
+      <div class="col-6 col-lg-2">
+        <label class="form-label" for="desde">Desde</label>
+        <input class="form-control" type="date" id="desde" name="desde" value="{{ desde.isoformat() if desde else '' }}">
+      </div>
+      <div class="col-6 col-lg-2">
+        <label class="form-label" for="hasta">Hasta</label>
+        <input class="form-control" type="date" id="hasta" name="hasta" value="{{ hasta.isoformat() if hasta else '' }}">
+      </div>
+      <div class="col-6 col-lg-1">
+        <label class="form-label" for="per_page">Cant.</label>
+        <select class="form-select" id="per_page" name="per_page">
+          {% for opcion in per_page_options %}
+          <option value="{{ opcion }}" {% if per_page == opcion %}selected{% endif %}>{{ opcion }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-6 col-lg-2 d-flex gap-2">
+        <button class="btn btn-outline-primary flex-fill" type="submit"><i class="bi bi-funnel me-1"></i> Filtrar</button>
+        <a class="btn btn-outline-secondary" href="{{ url_for('configuracion.logs') }}">Limpiar</a>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="panel mb-3">
+  <div class="panel-body">
+    <form class="row g-2 align-items-end" method="post" action="{{ url_for('configuracion.logs_limpiar') }}"
+          onsubmit="return confirm('¿Eliminar los logs seleccionados? Esta acción no se puede deshacer.');">
+      <div class="col-6 col-lg-3">
+        <label class="form-label" for="dias">Eliminar logs anteriores a</label>
+        <div class="input-group">
+          <input class="form-control text-end" type="number" min="0" id="dias" name="dias" value="30">
+          <span class="input-group-text">días</span>
+        </div>
+        <div class="form-text">0 = eliminar todos los logs.</div>
+      </div>
+      <div class="col-6 col-lg-3">
+        <button class="btn btn-outline-danger" type="submit">
+          <i class="bi bi-trash me-1"></i> Limpiar logs
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="table-responsive">
+    <table class="table table-app align-middle">
+      <thead>
+        <tr>
+          <th>Fecha</th>
+          <th>Nivel</th>
+          <th>Logger</th>
+          <th>Usuario</th>
+          <th>Ruta</th>
+          <th>Mensaje</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in items %}
+        <tr>
+          <td class="text-nowrap small">{{ item.fecha.strftime('%d/%m/%Y %H:%M:%S') if item.fecha else '-' }}</td>
+          <td>
+            {% set color = 'danger' if item.nivel in ('ERROR','CRITICAL') else ('warning' if item.nivel == 'WARNING' else ('info' if item.nivel == 'INFO' else 'secondary')) %}
+            <span class="badge text-bg-{{ color }}">{{ item.nivel }}</span>
+          </td>
+          <td class="small">{{ item.logger or '-' }}</td>
+          <td class="small">{{ item.usuario or '-' }}</td>
+          <td class="small">{{ item.ruta or '-' }}</td>
+          <td>
+            <div>{{ item.mensaje }}</div>
+            {% if item.traceback %}
+            <details class="mt-1">
+              <summary class="small text-secondary">Ver traceback</summary>
+              <pre class="small bg-light border rounded p-2 mt-2 mb-0" style="white-space:pre-wrap">{{ item.traceback }}</pre>
+            </details>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="text-center text-secondary py-4">No hay logs para los filtros seleccionados.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% if pagination.pages > 1 %}
+<nav class="mt-3" aria-label="Paginación de logs">
+  <ul class="pagination justify-content-center mb-0">
+    <li class="page-item {{ 'disabled' if not pagination.has_prev }}">
+      <a class="page-link" href="{{ url_for('configuracion.logs', page=pagination.prev_num, nivel=nivel, q=q, desde=desde.isoformat() if desde else '', hasta=hasta.isoformat() if hasta else '', per_page=per_page) }}">Anterior</a>
+    </li>
+    {% for page in pagination.iter_pages(left_edge=1, right_edge=1, left_current=2, right_current=2) %}
+      {% if page %}
+      <li class="page-item {{ 'active' if page == pagination.page }}">
+        <a class="page-link" href="{{ url_for('configuracion.logs', page=page, nivel=nivel, q=q, desde=desde.isoformat() if desde else '', hasta=hasta.isoformat() if hasta else '', per_page=per_page) }}">{{ page }}</a>
+      </li>
+      {% else %}
+      <li class="page-item disabled"><span class="page-link">…</span></li>
+      {% endif %}
+    {% endfor %}
+    <li class="page-item {{ 'disabled' if not pagination.has_next }}">
+      <a class="page-link" href="{{ url_for('configuracion.logs', page=pagination.next_num, nivel=nivel, q=q, desde=desde.isoformat() if desde else '', hasta=hasta.isoformat() if hasta else '', per_page=per_page) }}">Siguiente</a>
+    </li>
+  </ul>
+</nav>
+{% endif %}
+{% endblock %}

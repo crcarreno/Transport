@@ -3,6 +3,7 @@ from urllib.parse import urlparse
 from flask import Blueprint, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_user, logout_user
 
+from app.logging_db import registrar_log
 from app.models import Usuario
 
 bp = Blueprint("auth", __name__)
@@ -30,9 +31,20 @@ def login():
         usuario = Usuario.query.filter_by(username=username).first()
 
         if usuario is None or not usuario.activo or not usuario.check_password(password):
+            registrar_log(
+                "WARNING",
+                f"Intento de login fallido: {username or '(vacío)'}",
+                logger="auth",
+            )
             flash("Usuario o contraseña incorrectos.", "danger")
         else:
             login_user(usuario, remember=bool(request.form.get("remember")))
+            registrar_log(
+                "INFO",
+                f"Inicio de sesión: {usuario.username}",
+                logger="auth",
+                usuario=usuario.username,
+            )
             target = _safe_next(request.args.get("next") or request.form.get("next"))
             return redirect(target or url_for("dashboard.index"))
 
@@ -42,6 +54,11 @@ def login():
 @bp.route("/logout", methods=["GET", "POST"])
 def logout():
     if current_user.is_authenticated:
+        registrar_log(
+            "INFO",
+            f"Cierre de sesión: {current_user.username}",
+            logger="auth",
+        )
         logout_user()
     flash("Sesión finalizada.", "info")
     return redirect(url_for("auth.login"))

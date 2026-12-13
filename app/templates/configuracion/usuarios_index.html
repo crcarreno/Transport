@@ -1,0 +1,68 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import badge_estado %}
+
+{% block title %}Usuarios{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <div>
+    <h1 class="h3 mb-1">Usuarios</h1>
+    <p class="text-secondary mb-0">Acceso a la aplicación y roles básicos.</p>
+  </div>
+  <a class="btn btn-primary" href="{{ url_for('configuracion.usuario_nuevo') }}">
+    <i class="bi bi-person-plus me-1"></i> Nuevo usuario
+  </a>
+</div>
+
+<div class="panel">
+  <div class="table-responsive">
+    <table class="table table-app align-middle">
+      <thead>
+        <tr>
+          <th>Usuario</th>
+          <th>Nombre</th>
+          <th>Rol</th>
+          <th>Estado</th>
+          <th>Creado</th>
+          <th class="acciones">Acciones</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in usuarios %}
+        <tr>
+          <td>
+            <span class="fw-semibold">{{ item.username }}</span>
+            {% if item.id == current_user.id %}<span class="badge text-bg-light border ms-1">Tú</span>{% endif %}
+          </td>
+          <td>{{ item.nombre }}</td>
+          <td>
+            {% if item.rol == 'admin' %}
+            <span class="badge text-bg-primary">Admin</span>
+            {% else %}
+            <span class="badge text-bg-secondary">Operador</span>
+            {% endif %}
+          </td>
+          <td>{{ badge_estado('activo' if item.activo else 'inactivo') }}</td>
+          <td class="text-nowrap small">{{ item.created_at.strftime('%d/%m/%Y') if item.created_at else '-' }}</td>
+          <td class="acciones">
+            <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('configuracion.usuario_editar', id=item.id) }}" title="Editar">
+              <i class="bi bi-pencil"></i>
+            </a>
+            {% if item.id != current_user.id %}
+            <form class="d-inline" method="post" action="{{ url_for('configuracion.usuario_eliminar', id=item.id) }}"
+                  onsubmit="return confirm('¿Eliminar al usuario {{ item.username }}?');">
+              <button class="btn btn-sm btn-outline-danger" type="submit" title="Eliminar">
+                <i class="bi bi-trash"></i>
+              </button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="text-center text-secondary py-4">Sin usuarios registrados.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
