@@ -1,11 +1,12 @@
 {% extends 'base.html' %}
 
-{% block title %}Editar vencimiento - Cuenta #{{ documento.id }}{% endblock %}
+{% block title %}Editar cuenta - Cuenta #{{ documento.id }}{% endblock %}
 
 {% block content %}
+{% set es_cobro = documento.tipo == 'cobro' %}
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
   <div>
-    <h1 class="h3 mb-1">Editar vencimiento</h1>
+    <h1 class="h3 mb-1">Editar cuenta</h1>
     <p class="text-secondary mb-0">
       Cuenta #{{ documento.id }} · {{ documento.concepto or 'Sin concepto' }}
     </p>
@@ -17,7 +18,7 @@
 
 <div class="panel">
   <div class="panel-body">
-    <form method="post">
+    <form method="post" action="{{ url_for('cuentas.editar', id=documento.id, return_to=return_to) }}">
       <input type="hidden" name="return_to" value="{{ return_to or '' }}">
       <div class="row g-3">
         <div class="col-md-4">
@@ -29,6 +30,88 @@
             Si la dejas vacía, se recalculará con las condiciones de la empresa.
           </div>
         </div>
+        <div class="col-md-8">
+          <label class="form-label">Tipo de cobro</label>
+          <div class="pt-1">
+            <span class="badge text-bg-light border">{{ tipo_cobro_label }}</span>
+          </div>
+          <div class="form-text">El tipo de cobro no se puede modificar desde la edición.</div>
+        </div>
+
+        {% if es_cobro %}
+        <div class="col-12">
+          <div class="border-top pt-3 mt-2">
+            <h2 class="h6 mb-3">Datos para factura SRI</h2>
+            {% if facturado %}
+            <div class="alert alert-warning mb-3">
+              <i class="bi bi-exclamation-triangle me-1"></i>
+              Esta cuenta ya tiene factura electrónica; estos datos no se pueden modificar.
+            </div>
+            {% endif %}
+            <div class="row g-3">
+              <div class="col-md-6">
+                <label class="form-label" for="descripcion_factura">Descripción para factura</label>
+                <textarea class="form-control" id="descripcion_factura" name="descripcion_factura"
+                          rows="2" maxlength="300" {% if facturado %}disabled{% endif %}>{{ documento.descripcion_factura or '' }}</textarea>
+                <div class="form-text">
+                  Si se llena, reemplaza la descripción de la CxC en la factura; vacío usa la descripción actual.
+                </div>
+              </div>
+              <div class="col-md-6">
+                <label class="form-label" for="detalle_adicional_factura">Detalle adicional factura</label>
+                <input class="form-control" type="text" id="detalle_adicional_factura"
+                       name="detalle_adicional_factura" maxlength="300"
+                       value="{{ documento.detalle_adicional_factura or '' }}" {% if facturado %}disabled{% endif %}>
+                <div class="form-text">
+                  Se mostrará en la columna Detalle adicional del RIDE; opcional.
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="col-12">
+          <div class="border-top pt-3 mt-2">
+            <h2 class="h6 mb-3">Vincular a un viaje</h2>
+            {% if documento.tipo_cobro == 'viajes' %}
+            <p class="mb-0">
+              Viaje principal #{{ documento.viaje_id }}
+              <span class="text-secondary">(este tipo de cobro corresponde al viaje principal)</span>
+            </p>
+            {% elif facturado %}
+            <label class="form-label" for="viaje_vinculado_codigo">Viaje vinculado</label>
+            <input class="form-control" type="text" id="viaje_vinculado_codigo"
+                   name="viaje_vinculado_codigo" value="{{ documento.viaje_vinculado_id or '' }}" disabled>
+            {% if documento.viaje_vinculado %}
+            <div class="form-text">
+              Viaje #{{ documento.viaje_vinculado.id }} -
+              {{ documento.viaje_vinculado.ruta.nombre if documento.viaje_vinculado.ruta else (documento.viaje_vinculado.destino_texto or 'Sin ruta') }}
+            </div>
+            {% else %}
+            <div class="form-text">Sin viaje vinculado.</div>
+            {% endif %}
+            {% else %}
+            <label class="form-label" for="viaje_vinculado_codigo">Vincular a un viaje</label>
+            <input class="form-control" type="text" id="viaje_vinculado_codigo"
+                   name="viaje_vinculado_codigo" inputmode="numeric" placeholder="Ej: 249"
+                   value="{{ documento.viaje_vinculado_id or '' }}">
+            <div class="form-text">
+              Opcional. Escriba el ID del viaje (ej. 249) para vincular esta cuenta; no cambia la CxC principal del viaje.
+              Deje vacío para desvincular.
+            </div>
+            {% if documento.viaje_vinculado %}
+            <div class="form-text">
+              Actual:
+              <a href="{{ url_for('viajes.editar', id=documento.viaje_vinculado.id, return_to=return_to) }}">
+                Viaje #{{ documento.viaje_vinculado.id }}
+              </a> -
+              {{ documento.viaje_vinculado.ruta.nombre if documento.viaje_vinculado.ruta else (documento.viaje_vinculado.destino_texto or 'Sin ruta') }}
+            </div>
+            {% endif %}
+            {% endif %}
+          </div>
+        </div>
+        {% endif %}
+
         <div class="col-12">
           <label class="form-label" for="notas">Notas</label>
           <textarea class="form-control" id="notas" name="notas" rows="3">{{ documento.notas or '' }}</textarea>
@@ -36,7 +119,7 @@
       </div>
       <div class="mt-4 d-flex gap-2">
         <button class="btn btn-primary" type="submit">
-          <i class="bi bi-check2 me-1"></i> Guardar
+          <i class="bi bi-check2 me-1"></i> Guardar cambios
         </button>
         <a class="btn btn-outline-secondary" href="{{ return_to or url_for('cuentas.detalle', id=documento.id) }}">Cancelar</a>
       </div>

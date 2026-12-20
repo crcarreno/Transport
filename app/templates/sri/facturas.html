@@ -1,0 +1,161 @@
+{% extends 'base.html' %}
+
+{% block title %}Facturación{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <div>
+    <h1 class="h3 mb-1">Facturación electrónica</h1>
+    <p class="text-secondary mb-0">Facturas generadas en formato XML firmado y RIDE.</p>
+  </div>
+  {% if configurada %}
+  <a class="btn btn-primary" href="{{ url_for('sri.nueva') }}">
+    <i class="bi bi-plus-lg me-1"></i> Nueva factura
+  </a>
+  {% endif %}
+</div>
+
+{% if not configurada %}
+<div class="alert alert-warning" role="alert">
+  <i class="bi bi-exclamation-triangle me-1"></i>
+  La configuración SRI no está completa o la facturación no está activa. Complete los datos del emisor y cargue el certificado digital para poder generar facturas.
+  <a class="alert-link" href="{{ url_for('sri.configuracion') }}">Ir a Facturación SRI</a>.
+</div>
+{% endif %}
+
+{% set f_secuencial = filtro_secuencial|default('') or '' %}
+{% set f_ambiente = filtro_ambiente|default('') or '' %}
+{% set f_estado = filtro_estado|default('') or '' %}
+{% set total_facturas = total_resultados if total_resultados is defined and total_resultados is not none else facturas|length %}
+{% set etiquetas_estado = {
+  'firmada': 'Firmada',
+  'recibida': 'Recibida',
+  'en_proceso': 'En proceso',
+  'autorizada': 'Autorizada',
+  'no_autorizada': 'No autorizada',
+  'devuelta': 'Devuelta',
+  'error': 'Error'
+} %}
+
+<div class="panel mb-3">
+  <div class="panel-body">
+    <form class="row g-2 align-items-end" method="get" action="{{ url_for('sri.facturas') }}">
+      <div class="col-12 col-md-4 col-lg-3">
+        <label class="form-label" for="secuencial">Secuencial</label>
+        <input class="form-control font-monospace" type="text" id="secuencial" name="secuencial"
+               value="{{ f_secuencial }}" placeholder="Ej: 5 o 000000005" maxlength="9"
+               inputmode="numeric" autocomplete="off">
+      </div>
+      <div class="col-6 col-md-4 col-lg-3">
+        <label class="form-label" for="ambiente">Ambiente</label>
+        <select class="form-select" id="ambiente" name="ambiente">
+          <option value="">Todos</option>
+          <option value="1" {% if f_ambiente == '1' %}selected{% endif %}>Pruebas</option>
+          <option value="2" {% if f_ambiente == '2' %}selected{% endif %}>Producción</option>
+        </select>
+      </div>
+      <div class="col-6 col-md-4 col-lg-3">
+        <label class="form-label" for="sri_estado">Estado SRI</label>
+        <select class="form-select" id="sri_estado" name="sri_estado">
+          <option value="">Todos</option>
+          {% for estado in estados_sri|default([]) %}
+          <option value="{{ estado }}" {% if f_estado == estado %}selected{% endif %}>
+            {{ etiquetas_estado.get(estado, estado|replace('_', ' ')|capitalize) }}
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-12 col-lg-3 d-flex gap-2">
+        <button class="btn btn-outline-primary flex-fill" type="submit">
+          <i class="bi bi-funnel me-1"></i> Filtrar
+        </button>
+        <a class="btn btn-outline-secondary" href="{{ url_for('sri.facturas') }}">Limpiar</a>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-header">
+    <h2 class="panel-title"><i class="bi bi-receipt-cutoff me-1"></i> Facturas emitidas</h2>
+    <span class="badge text-bg-light border">{{ total_facturas }}</span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-app align-middle">
+      <thead>
+        <tr>
+          <th>Fecha</th>
+          <th>Facturado a</th>
+          <th>Empresa servida</th>
+          <th>Secuencia</th>
+          <th class="text-end">Total</th>
+          <th>Estado SRI</th>
+          <th class="acciones">Acciones</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for factura in facturas %}
+        {% set sri_estado = (factura.sri_estado or 'firmada')|trim|lower %}
+        <tr>
+          <td class="text-nowrap">{{ factura.fecha_emision|fecha }}</td>
+          <td>{{ factura.empresa_facturacion.nombre if factura.empresa_facturacion else (factura.empresa.nombre if factura.empresa else factura.empresa_id) }}</td>
+          <td>{{ factura.empresa.nombre if factura.empresa else factura.empresa_id }}</td>
+          <td class="text-nowrap font-monospace">{{ factura.estab }}-{{ factura.pto_emi }}-{{ factura.secuencial }}</td>
+          <td class="text-end money fw-semibold">{{ factura.total|money }}</td>
+          <td>
+            {% if sri_estado == 'autorizada' %}
+            <span class="badge text-bg-success">Autorizada</span>
+            {% elif sri_estado == 'recibida' %}
+            <span class="badge text-bg-info">Recibida</span>
+            {% elif sri_estado == 'en_proceso' %}
+            <span class="badge text-bg-warning">En proceso</span>
+            {% elif sri_estado == 'no_autorizada' %}
+            <span class="badge text-bg-danger">No autorizada</span>
+            {% elif sri_estado == 'devuelta' %}
+            <span class="badge text-bg-danger">Devuelta</span>
+            {% elif sri_estado == 'error' %}
+            <span class="badge text-bg-danger">Error</span>
+            {% elif sri_estado == 'firmada' %}
+            <span class="badge text-bg-secondary">Firmada</span>
+            {% else %}
+            <span class="badge text-bg-secondary">{{ factura.sri_estado|default('firmada')|capitalize }}</span>
+            {% endif %}
+            {% if factura.sri_mensaje %}
+            <div class="small text-secondary text-truncate mt-1" style="max-width: 18rem;" title="{{ factura.sri_mensaje }}">
+              {{ factura.sri_mensaje }}
+            </div>
+            {% endif %}
+          </td>
+          <td class="acciones">
+            <a class="btn btn-sm btn-outline-primary" href="{{ url_for('sri.detalle', id=factura.id) }}" title="Ver detalle">
+              <i class="bi bi-eye me-1"></i> Ver
+            </a>
+            {% if factura.xml_firmado_path %}
+            <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('sri.descargar_xml', id=factura.id) }}" title="Descargar XML firmado">
+              <i class="bi bi-filetype-xml me-1"></i> XML
+            </a>
+            {% endif %}
+            {% if factura.ride_path %}
+            <a class="btn btn-sm btn-outline-danger" href="{{ url_for('sri.descargar_ride', id=factura.id) }}" title="Descargar RIDE">
+              <i class="bi bi-file-earmark-pdf me-1"></i> RIDE
+            </a>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="7" class="text-center text-secondary py-5">
+            <i class="bi bi-inbox fs-2 d-block mb-2"></i>
+            {% if f_secuencial or f_ambiente or f_estado %}
+            No hay facturas que coincidan con los filtros aplicados.
+            {% else %}
+            Aún no hay facturas electrónicas generadas.
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

@@ -45,6 +45,9 @@
       <a class="nav-link {{ 'active' if ep.startswith('sueldos.') else '' }}" href="{{ url_for('sueldos.index') }}">
         <i class="bi bi-cash-coin"></i> Sueldos
       </a>
+      <a class="nav-link {{ 'active' if ep.startswith('sri.') and ep not in ('sri.configuracion', 'sri.certificado') else '' }}" href="{{ url_for('sri.facturas') }}">
+        <i class="bi bi-receipt-cutoff"></i> Facturación
+      </a>
       <a class="nav-link {{ 'active' if ep in ('cuentas.por_cobrar',) else '' }}" href="{{ url_for('cuentas.por_cobrar') }}">
         <i class="bi bi-cash-coin"></i> Por cobrar
       </a>
@@ -91,15 +94,16 @@
       </a>
 
       {% if current_user.is_admin %}
+      {% set config_menu_active = ep.startswith('configuracion.') or ep in ('sri.configuracion', 'sri.certificado') %}
       <div class="sidebar-heading">Configuración</div>
-      <a class="nav-link d-flex align-items-center {{ 'active' if ep.startswith('configuracion.') else '' }}"
+      <a class="nav-link d-flex align-items-center {{ 'active' if config_menu_active else '' }}"
          data-bs-toggle="collapse" href="#menuConfig" role="button"
-         aria-expanded="{{ 'true' if ep.startswith('configuracion.') else 'false' }}"
+         aria-expanded="{{ 'true' if config_menu_active else 'false' }}"
          aria-controls="menuConfig">
         <i class="bi bi-gear"></i> Configuración
         <i class="bi bi-chevron-down ms-auto small"></i>
       </a>
-      <div class="collapse {{ 'show' if ep.startswith('configuracion.') else '' }}" id="menuConfig">
+      <div class="collapse {{ 'show' if config_menu_active else '' }}" id="menuConfig">
         <a class="nav-link ps-4 {{ 'active' if ep == 'configuracion.logs' else '' }}"
            href="{{ url_for('configuracion.logs') }}">
           <i class="bi bi-journal-text"></i> Logs
@@ -115,6 +119,10 @@
         <a class="nav-link ps-4 {{ 'active' if ep.startswith('configuracion.backup') else '' }}"
            href="{{ url_for('configuracion.backups') }}">
           <i class="bi bi-archive"></i> Respaldos
+        </a>
+        <a class="nav-link ps-4 {{ 'active' if ep in ('sri.configuracion', 'sri.certificado') else '' }}"
+           href="{{ url_for('sri.configuracion') }}">
+          <i class="bi bi-receipt-cutoff"></i> Facturación SRI
         </a>
       </div>
       {% endif %}

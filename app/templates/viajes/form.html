@@ -18,8 +18,8 @@
 {% block content %}
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
   <div>
-    <h1 class="h3 mb-1">{{ 'Editar viaje' if editing else 'Nuevo viaje' }}</h1>
-    <p class="text-secondary mb-0">Registro del servicio, ruta, tarifa y costos.</p>
+    <h1 class="h3 mb-1">{{ 'Editar viaje #' ~ viaje.id if editing else 'Nuevo viaje' }}</h1>
+    <p class="text-secondary mb-0">{% if editing %}Viaje #{{ viaje.id }} · {% endif %}Registro del servicio, ruta, tarifa y costos.</p>
   </div>
   <div class="d-flex flex-wrap align-items-center gap-2">
     {% if editing %}
@@ -51,7 +51,24 @@
 </div>
 
 {% if editing %}
-  {% if cuenta_vigente %}
+  {% if bloqueo_tarifas %}
+  <div class="alert alert-warning" role="alert">
+    <div class="d-flex flex-wrap align-items-start gap-2">
+      <i class="bi bi-lock-fill mt-1"></i>
+      <div>
+        <p class="mb-1">
+          Este viaje tiene una cuenta por cobrar activa{% if cuenta_vigente %}
+          <a href="{{ url_for('cuentas.detalle', id=cuenta_vigente.id, return_to=return_to) }}">#{{ cuenta_vigente.id }}</a>
+          ({{ cuenta_vigente.estado }}){% endif %}.
+          Las tarifas, empresa, ruta, categoría, estivas, retención y comisión están bloqueadas hasta anular la CxC.
+        </p>
+        <p class="mb-0">
+          Puede modificar notas, imágenes de la guía, fecha, chofer, camión, guía, base/destino, peaje, viático, otros gastos, % chofer y % compañía.
+        </p>
+      </div>
+    </div>
+  </div>
+  {% elif cuenta_vigente %}
   <div class="alert alert-success d-flex flex-wrap align-items-center gap-2">
     <i class="bi bi-check-circle"></i>
     <span>Cuenta por cobrar vigente
@@ -83,7 +100,8 @@
       data-viatico-dia-url="{{ url_for('api.viatico_dia') }}"
       data-viaje-id="{{ viaje.id or '' }}"
       data-selected-categoria="{{ viaje.categoria_id or '' }}"
-      data-editing="{{ '1' if editing else '0' }}">
+      data-editing="{{ '1' if editing else '0' }}"
+      data-bloqueo-tarifas="{{ '1' if bloqueo_tarifas else '0' }}">
   <input type="hidden" name="return_to" value="{{ return_to or '' }}">
   <div class="panel-body">
     <h2 class="section-title mb-3">Datos del servicio</h2>
@@ -95,12 +113,13 @@
       </div>
       <div class="col-md-5">
         <label class="form-label" for="empresa_id">Empresa <span class="text-danger">*</span></label>
-        <select class="form-select" id="empresa_id" name="empresa_id" required>
+        <select class="form-select" id="empresa_id" name="empresa_id" required{% if bloqueo_tarifas %} disabled{% endif %}>
           <option value="">Seleccione una empresa</option>
           {% for empresa in empresas %}
           <option value="{{ empresa.id }}" data-pct-chofer="{{ empresa.pct_chofer_default if empresa.pct_chofer_default is not none else '' }}" data-retencion="{{ empresa.retencion_pct if empresa.retencion_pct is not none else '0' }}" data-comision="{{ empresa.comision_pct if empresa.comision_pct is not none else '0' }}" {% if viaje.empresa_id == empresa.id %}selected{% endif %}>{{ empresa.nombre }}</option>
           {% endfor %}
         </select>
+        {% if bloqueo_tarifas %}<div class="form-text">Bloqueado por CxC activa</div>{% endif %}
       </div>
       <div class="col-md-4">
         <label class="form-label" for="num_guia">N° de guía</label>
@@ -130,25 +149,26 @@
       </div>
     </div>
 
-    <h2 class="section-title mb-3">Ruta y tarifa</h2>
+    <h2 class="section-title mb-3">Ruta y tarifa{% if bloqueo_tarifas %} <span class="badge text-bg-warning ms-1">Bloqueado por CxC activa</span>{% endif %}</h2>
     <div class="row g-3 mb-4">
       <div class="col-md-8">
         <label class="form-label" for="ruta_buscar">Ruta <span class="text-danger">*</span></label>
         <div class="autocomplete">
           <input class="form-control" type="text" id="ruta_buscar" name="ruta_texto"
                  autocomplete="off" placeholder="Escriba para buscar una ruta…"
-                 value="{{ viaje.ruta.nombre if viaje.ruta else '' }}">
-          <input type="hidden" id="ruta_id" name="ruta_id" value="{{ viaje.ruta_id or '' }}">
+                 value="{{ viaje.ruta.nombre if viaje.ruta else '' }}"{% if bloqueo_tarifas %} disabled{% endif %}>
+          <input type="hidden" id="ruta_id" name="ruta_id" value="{{ viaje.ruta_id or '' }}"{% if bloqueo_tarifas %} disabled{% endif %}>
           <div class="autocomplete-list" id="ruta_resultados" role="listbox"></div>
         </div>
         <div class="form-text">
           Las rutas se filtran según la empresa seleccionada y sus tarifas.
           {% if editing and viaje.ruta %}<span class="badge text-bg-light border ms-1">Actual: {{ viaje.ruta.nombre }}</span>{% endif %}
+          {% if bloqueo_tarifas %}<span class="badge text-bg-warning ms-1">Bloqueado por CxC activa</span>{% endif %}
         </div>
       </div>
       <div class="col-md-4">
         <label class="form-label" for="categoria_id">Categoría</label>
-        <select class="form-select" id="categoria_id" name="categoria_id">
+        <select class="form-select" id="categoria_id" name="categoria_id"{% if bloqueo_tarifas %} disabled{% endif %}>
           <option value="">Sin categoría</option>
           {% if viaje.empresa_id %}
           {% for categoria in categorias if categoria.empresa_id == viaje.empresa_id %}
@@ -156,6 +176,7 @@
           {% endfor %}
           {% endif %}
         </select>
+        {% if bloqueo_tarifas %}<div class="form-text">Bloqueado por CxC activa</div>{% endif %}
       </div>
       <div class="col-md-4">
         <label class="form-label" for="destino_texto">Destino (texto)</label>
@@ -164,8 +185,11 @@
       <div class="col-md-4">
         <label class="form-label" for="tarifa">Tarifa <span class="text-danger">*</span></label>
         <input class="form-control text-end" type="number" step="0.01" min="0" id="tarifa" name="tarifa"
-               value="{{ viaje.tarifa if viaje.tarifa is not none else '' }}" required>
-        <div class="form-text">Se completa automáticamente según ruta y categoría; puede editarla.</div>
+               value="{{ viaje.tarifa if viaje.tarifa is not none else '' }}" required{% if bloqueo_tarifas %} disabled{% endif %}>
+        <div class="form-text">
+          Se completa automáticamente según ruta y categoría; puede editarla.
+          {% if bloqueo_tarifas %}<span class="d-block">Bloqueado por CxC activa</span>{% endif %}
+        </div>
       </div>
       <div class="col-md-4">
         <label class="form-label" for="pct_chofer">% Chofer</label>
@@ -175,10 +199,22 @@
       </div>
     </div>
 
-    <h2 class="section-title mb-3">Descuentos de la empresa</h2>
+    <h2 class="section-title mb-3">Descuentos de la empresa{% if bloqueo_tarifas %} <span class="badge text-bg-warning ms-1">Bloqueado por CxC activa</span>{% endif %}</h2>
     <div class="row g-3 mb-4">
-      {{ field('retencion_pct', 'Retención (%)', viaje.retencion_pct if viaje.retencion_pct is not none else '0.00', type='number', step='0.01', min_value=0, col='col-6 col-md-3', help='0 = no aplica') }}
-      {{ field('comision_pct', 'Comisión (%)', viaje.comision_pct if viaje.comision_pct is not none else '0.00', type='number', step='0.01', min_value=0, col='col-6 col-md-3', help='0 = no aplica') }}
+      <div class="col-6 col-md-3">
+        <label class="form-label" for="retencion_pct">Retención (%)</label>
+        <input type="number" class="form-control text-end" id="retencion_pct" name="retencion_pct"
+               value="{{ viaje.retencion_pct if viaje.retencion_pct is not none else '0.00' }}"
+               step="0.01" min="0"{% if bloqueo_tarifas %} disabled{% endif %}>
+        <div class="form-text">0 = no aplica{% if bloqueo_tarifas %} · Bloqueado por CxC activa{% endif %}</div>
+      </div>
+      <div class="col-6 col-md-3">
+        <label class="form-label" for="comision_pct">Comisión (%)</label>
+        <input type="number" class="form-control text-end" id="comision_pct" name="comision_pct"
+               value="{{ viaje.comision_pct if viaje.comision_pct is not none else '0.00' }}"
+               step="0.01" min="0"{% if bloqueo_tarifas %} disabled{% endif %}>
+        <div class="form-text">0 = no aplica{% if bloqueo_tarifas %} · Bloqueado por CxC activa{% endif %}</div>
+      </div>
       <div class="col-6 col-md-3">
         <label class="form-label">Retención calculada</label>
         <div class="form-control text-end bg-light" id="calc_retencion">$0,00</div>
@@ -195,14 +231,26 @@
       </div>
     </div>
 
-    <h2 class="section-title mb-3">Costos del viaje</h2>
+    <h2 class="section-title mb-3">Costos del viaje{% if bloqueo_tarifas %} <span class="badge text-bg-warning ms-1">Bloqueado por CxC activa: estivas</span>{% endif %}</h2>
     <div class="row g-3 mb-4">
       {{ field('peaje', 'Peaje', viaje.peaje if viaje.peaje is not none else '0.00', type='number', step='0.01', min_value=0, col='col-6 col-md-2') }}
       {{ field('viatico', 'Viático', viaje.viatico if viaje.viatico is not none else '0.00', type='number', step='0.01', min_value=0, col='col-6 col-md-2') }}
       <div id="viaticoDiaAlerta" class="alert alert-warning mt-2 d-none" role="alert"></div>
       {{ field('otros_gastos', 'Otros gastos', viaje.otros_gastos if viaje.otros_gastos is not none else '0.00', type='number', step='0.01', min_value=0, col='col-6 col-md-2') }}
-      {{ field('estiva_chofer', 'Estiva chofer (recuperable)', viaje.estiva_chofer if viaje.estiva_chofer is not none else '0.00', type='number', step='0.01', min_value=0, col='col-6 col-md-2') }}
-      {{ field('estiba_ayudante', 'Estiba ayudante (recuperable)', viaje.estiba_ayudante if viaje.estiba_ayudante is not none else '0.00', type='number', step='0.01', min_value=0, col='col-6 col-md-2') }}
+      <div class="col-6 col-md-2">
+        <label class="form-label" for="estiva_chofer">Estiva chofer (recuperable)</label>
+        <input type="number" class="form-control text-end" id="estiva_chofer" name="estiva_chofer"
+               value="{{ viaje.estiva_chofer if viaje.estiva_chofer is not none else '0.00' }}"
+               step="0.01" min="0"{% if bloqueo_tarifas %} disabled{% endif %}>
+        {% if bloqueo_tarifas %}<div class="form-text">Bloqueado por CxC activa</div>{% endif %}
+      </div>
+      <div class="col-6 col-md-2">
+        <label class="form-label" for="estiba_ayudante">Estiba ayudante (recuperable)</label>
+        <input type="number" class="form-control text-end" id="estiba_ayudante" name="estiba_ayudante"
+               value="{{ viaje.estiba_ayudante if viaje.estiba_ayudante is not none else '0.00' }}"
+               step="0.01" min="0"{% if bloqueo_tarifas %} disabled{% endif %}>
+        {% if bloqueo_tarifas %}<div class="form-text">Bloqueado por CxC activa</div>{% endif %}
+      </div>
       {{ field('pct_cia', '% Compañía', viaje.pct_cia if viaje.pct_cia is not none else '0.00', type='number', step='0.01', min_value=0, col='col-6 col-md-3') }}
       {{ textarea('notas', 'Notas', viaje.notas, rows=2, col='col-md-9') }}
     </div>
@@ -329,4 +377,37 @@
     </div>
   </div>
 </div>
+{% endblock %}
+
+{% block scripts %}
+{% if bloqueo_tarifas %}
+<script>
+(function () {
+  'use strict';
+  var form = document.getElementById('viajeForm');
+  if (!form || form.dataset.bloqueoTarifas !== '1') return;
+  if (!window.fetch) return;
+  var endpoints = [form.dataset.rutasUrl, form.dataset.tarifaUrl, form.dataset.categoriasUrl]
+    .filter(Boolean)
+    .map(function (url) {
+      try { return new URL(url, window.location.origin).pathname; } catch (error) { return ''; }
+    })
+    .filter(Boolean);
+  if (!endpoints.length) return;
+  var fetchOriginal = window.fetch.bind(window);
+  window.fetch = function (input) {
+    try {
+      var raw = typeof input === 'string' ? input : (input && input.url) || '';
+      var path = new URL(raw, window.location.origin).pathname;
+      if (endpoints.indexOf(path) !== -1) {
+        return new Promise(function () {});
+      }
+    } catch (error) {
+      /* URL no válida: se delega al fetch original */
+    }
+    return fetchOriginal.apply(window, arguments);
+  };
+})();
+</script>
+{% endif %}
 {% endblock %}

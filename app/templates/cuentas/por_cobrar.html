@@ -1,6 +1,13 @@
 {% extends 'base.html' %}
 {% from '_macros.html' import badge_estado, badge_tipo_doc %}
 
+{% macro badge_tipo_cobro(clave) %}
+{%- if clave -%}
+{%- set etiquetas = {'extracosto': 'Extracosto', 'desvios': 'Desvíos', 'estivas_autorizadas': 'Estivas autorizadas', 'otros': 'Otros', 'viajes': 'Viajes'} -%}
+<span class="badge text-bg-light border text-nowrap">{{ etiquetas.get(clave, clave|replace('_', ' ')|capitalize) }}</span>
+{%- endif -%}
+{% endmacro %}
+
 {% block title %}Por cobrar{% endblock %}
 
 {% block content %}
@@ -49,7 +56,7 @@
 <div class="panel mb-3">
   <div class="panel-body">
     <form class="row g-2 align-items-end" method="get" action="{{ url_for('cuentas.por_cobrar') }}">
-      <div class="col-sm-6 col-lg-4">
+      <div class="col-12 col-sm-6 col-lg-3">
         <label class="form-label" for="empresa_id">Empresa</label>
         <select class="form-select" id="empresa_id" name="empresa_id">
           <option value="">Todas</option>
@@ -58,7 +65,24 @@
           {% endfor %}
         </select>
       </div>
-      <div class="col-sm-6 col-lg-3">
+      <div class="col-12 col-sm-6 col-lg-3">
+        <label class="form-label" for="tipo_cobro">Tipo de cobro</label>
+        <select class="form-select" id="tipo_cobro" name="tipo_cobro">
+          <option value="">Todos</option>
+          {% for clave, etiqueta in tipos_cobro %}
+          <option value="{{ clave }}" {% if tipo_cobro == clave %}selected{% endif %}>{{ etiqueta }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-12 col-sm-6 col-lg-2">
+        <label class="form-label" for="desde">Desde</label>
+        <input class="form-control" type="date" id="desde" name="desde" value="{{ desde|fecha_input if desde else '' }}">
+      </div>
+      <div class="col-12 col-sm-6 col-lg-2">
+        <label class="form-label" for="hasta">Hasta</label>
+        <input class="form-control" type="date" id="hasta" name="hasta" value="{{ hasta|fecha_input if hasta else '' }}">
+      </div>
+      <div class="col-12 col-sm-6 col-lg-2">
         <label class="form-label" for="estado">Estado</label>
         <select class="form-select" id="estado" name="estado">
           <option value="">Todos</option>
@@ -67,7 +91,7 @@
           {% endfor %}
         </select>
       </div>
-      <div class="col-lg-5 d-flex gap-2">
+      <div class="col-12 d-flex flex-wrap gap-2">
         <button class="btn btn-outline-primary" type="submit"><i class="bi bi-funnel me-1"></i> Filtrar</button>
         <a class="btn btn-outline-secondary" href="{{ url_for('cuentas.por_cobrar') }}">Limpiar</a>
       </div>
@@ -86,6 +110,7 @@
       <thead>
         <tr>
           <th>Cuenta</th>
+          <th class="text-nowrap" style="width:1%;">Factura</th>
           <th>Concepto</th>
           <th>Emisión</th>
           <th>Vencimiento</th>
@@ -98,8 +123,17 @@
       </thead>
       <tbody>
         {% for item in grupo.documentos %}
+        {% set factura_sri = facturas_por_documento.get(item.id) if facturas_por_documento is defined else none %}
         <tr>
           <td class="text-nowrap">#{{ item.id }} {{ badge_tipo_doc(item.tipo) }}</td>
+          <td class="text-nowrap font-monospace small" style="width:1%;">
+            {% if factura_sri %}
+            <a href="{{ url_for('sri.detalle', id=factura_sri.id) }}"
+               title="Ver factura electrónica {{ factura_sri.estab }}-{{ factura_sri.pto_emi }}-{{ factura_sri.secuencial }}">{{ factura_sri.secuencial }}</a>
+            {% else %}
+            <span class="text-secondary">—</span>
+            {% endif %}
+          </td>
           <td style="max-width:280px">
             <div class="d-flex align-items-center gap-1">
               <span class="text-truncate">{{ item.concepto or '—' }}</span>
@@ -111,6 +145,9 @@
               </button>
               {% endif %}
             </div>
+            {% if item.tipo_cobro %}
+            <div class="mt-1">{{ badge_tipo_cobro(item.tipo_cobro) }}</div>
+            {% endif %}
           </td>
           <td class="text-nowrap">{{ item.fecha_emision|fecha }}</td>
           <td class="text-nowrap">
@@ -122,10 +159,20 @@
           <td class="text-end money">{{ item.monto_total|money }}</td>
           <td class="text-end money">{{ item.monto_pagado|money }}</td>
           <td class="text-end money fw-semibold">{{ item.saldo|money }}</td>
-          <td>{{ badge_estado(item.estado) }}</td>
+          <td class="text-nowrap">
+            <div class="d-inline-flex flex-column align-items-start gap-1">
+              {% if factura_sri %}
+              <span class="badge text-bg-info">Facturado</span>
+              {% endif %}
+              {{ badge_estado(item.estado) }}
+            </div>
+          </td>
           <td class="acciones">
             <a class="btn btn-sm btn-outline-primary" href="{{ url_for('cuentas.detalle', id=item.id, return_to=return_to) }}">
               <i class="bi bi-eye"></i>
+            </a>
+            <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('cuentas.editar', id=item.id, return_to=return_to) }}" title="Editar cuenta">
+              <i class="bi bi-pencil"></i>
             </a>
             {% if item.saldo > 0 %}
             <form class="d-inline" method="post" action="{{ url_for('cuentas.saldar', id=item.id) }}">

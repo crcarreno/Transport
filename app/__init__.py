@@ -49,6 +49,7 @@ def create_app(config_class=Config):
     from app.blueprints.dashboard import bp as dashboard_bp
     from app.blueprints.gastos import bp as gastos_bp
     from app.blueprints.reportes import bp as reportes_bp
+    from app.blueprints.sri import bp as sri_bp
     from app.blueprints.sueldos import bp as sueldos_bp
     from app.blueprints.viajes import bp as viajes_bp
 
@@ -62,6 +63,7 @@ def create_app(config_class=Config):
     app.register_blueprint(reportes_bp)
     app.register_blueprint(sueldos_bp)
     app.register_blueprint(configuracion_bp)
+    app.register_blueprint(sri_bp)
     app.register_blueprint(api_bp)
 
     from app.cli import register_cli

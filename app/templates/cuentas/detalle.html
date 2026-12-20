@@ -39,6 +39,15 @@
     <a class="btn btn-outline-secondary" href="{{ return_to or url_for('cuentas.por_cobrar' if es_cobro else 'cuentas.por_pagar') }}">
       <i class="bi bi-arrow-left me-1"></i> Volver
     </a>
+    {% if factura_sri is defined and factura_sri %}
+    <a class="btn btn-primary" href="{{ url_for('sri.detalle', id=factura_sri.id) }}">
+      <i class="bi bi-receipt-cutoff me-1"></i> Ver factura {{ factura_sri.secuencial }}
+    </a>
+    {% elif es_cobro and not documento.anulado and documento.empresa_id %}
+    <a class="btn btn-primary" href="{{ url_for('sri.nueva', empresa_id=documento.empresa_id, documento_id=documento.id, return_to=return_to) }}">
+      <i class="bi bi-receipt-cutoff me-1"></i> Facturar
+    </a>
+    {% endif %}
     {% if documento.saldo > 0 and not documento.anulado %}
     <form method="post" action="{{ url_for('cuentas.saldar', id=documento.id) }}">
       <input type="hidden" name="return_to" value="{{ return_to or '' }}">
@@ -57,7 +66,7 @@
     </form>
     {% if not documento.anulado %}
     <a class="btn btn-outline-secondary" href="{{ url_for('cuentas.editar', id=documento.id, return_to=return_to) }}">
-      <i class="bi bi-calendar-event me-1"></i> Vencimiento
+      <i class="bi bi-pencil me-1"></i> Editar cuenta
     </a>
     <a class="btn btn-outline-danger" href="{{ url_for('cuentas.anular_documento_form', id=documento.id, return_to=return_to) }}">
       <i class="bi bi-slash-circle me-1"></i> Anular
@@ -140,14 +149,56 @@
           <dd class="col-7">{{ documento.acreedor_nombre or '-' }}</dd>
           <dt class="col-5 text-secondary">Concepto</dt>
           <dd class="col-7">{{ documento.concepto or '-' }}</dd>
+          <dt class="col-5 text-secondary">Tipo de cobro</dt>
+          <dd class="col-7">
+            <span class="badge text-bg-light border">{{ tipo_cobro_label }}</span>
+          </dd>
+          <dt class="col-5 text-secondary">Factura electrónica</dt>
+          <dd class="col-7">
+            {% if factura_sri is defined and factura_sri %}
+            <a href="{{ url_for('sri.detalle', id=factura_sri.id) }}">{{ factura_sri.estab }}-{{ factura_sri.pto_emi }}-{{ factura_sri.secuencial }}</a>
+            {% if factura_sri.sri_estado %}
+            <span class="badge text-bg-light border ms-1">{{ factura_sri.sri_estado|replace('_', ' ')|capitalize }}</span>
+            {% endif %}
+            {% else %}
+            No facturada
+            {% endif %}
+          </dd>
           <dt class="col-5 text-secondary">Emisión</dt>
           <dd class="col-7">{{ documento.fecha_emision|fecha }}</dd>
           <dt class="col-5 text-secondary">Vencimiento</dt>
           <dd class="col-7">{{ documento.fecha_vencimiento|fecha or '-' }}</dd>
+          {% if documento.viaje_id %}
           <dt class="col-5 text-secondary">Viaje</dt>
+          <dd class="col-7">#{{ documento.viaje_id }}</dd>
+          {% endif %}
+          {% if es_cobro %}
+          <dt class="col-5 text-secondary">Viaje vinculado</dt>
           <dd class="col-7">
-            {% if documento.viaje_id %}#{{ documento.viaje_id }}{% else %}-{% endif %}
+            {% if documento.tipo_cobro == 'viajes' %}
+            Viaje principal #{{ documento.viaje_id }}
+            {% elif documento.viaje_vinculado %}
+            <a href="{{ url_for('viajes.editar', id=documento.viaje_vinculado.id, return_to=return_to) }}">#{{ documento.viaje_vinculado.id }}</a>
+            - {{ documento.viaje_vinculado.ruta.nombre if documento.viaje_vinculado.ruta else (documento.viaje_vinculado.destino_texto or 'Sin ruta') }}
+            {% else %}
+            No vinculado
+            {% endif %}
           </dd>
+          {% endif %}
+          {% if es_cobro and documento.descripcion_factura %}
+          <dt class="col-5 text-secondary">Descripción para factura</dt>
+          <dd class="col-7">{{ documento.descripcion_factura }}</dd>
+          {% endif %}
+          {% if es_cobro and documento.detalle_adicional_factura %}
+          <dt class="col-5 text-secondary">Detalle adicional factura</dt>
+          <dd class="col-7">{{ documento.detalle_adicional_factura }}</dd>
+          {% endif %}
+          {% if es_cobro and not documento.anulado %}
+          <dt class="col-5 text-secondary">Datos para factura</dt>
+          <dd class="col-7">
+            <a href="{{ url_for('cuentas.editar', id=documento.id, return_to=return_to) }}">Editar datos para factura</a>
+          </dd>
+          {% endif %}
           <dt class="col-5 text-secondary">Gasto</dt>
           <dd class="col-7">
             {% if documento.gasto_id %}#{{ documento.gasto_id }}{% else %}-{% endif %}

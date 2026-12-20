@@ -113,6 +113,23 @@ class Empresa(db.Model):
     dia_corte = db.Column(db.Integer)
     activo = db.Column(db.Boolean, default=True, nullable=False)
 
+    # Datos para facturación electrónica SRI.
+    tipo_identificacion = db.Column(
+        db.String(2), default="04", nullable=False
+    )
+    razon_social = db.Column(db.String(160))
+    iva_codigo_porcentaje = db.Column(
+        db.String(2), default="0", nullable=False
+    )
+    precio_incluye_iva = db.Column(
+        db.Boolean, default=False, nullable=False
+    )
+    forma_pago_default = db.Column(
+        db.String(2), default="01", nullable=False
+    )
+    plazo_default = db.Column(db.Integer)
+    unidad_tiempo_default = db.Column(db.String(20))
+
     tarifas = db.relationship("Tarifa", back_populates="empresa")
     viajes = db.relationship("Viaje", back_populates="empresa")
     documentos = db.relationship("Documento", back_populates="empresa")
@@ -136,6 +153,13 @@ class Empresa(db.Model):
             "retencion_pct": _num(self.retencion_pct),
             "comision_pct": _num(self.comision_pct),
             "activo": self.activo,
+            "tipo_identificacion": self.tipo_identificacion,
+            "razon_social": self.razon_social,
+            "iva_codigo_porcentaje": self.iva_codigo_porcentaje,
+            "precio_incluye_iva": self.precio_incluye_iva,
+            "forma_pago_default": self.forma_pago_default,
+            "plazo_default": self.plazo_default,
+            "unidad_tiempo_default": self.unidad_tiempo_default,
         }
 
 
@@ -353,7 +377,10 @@ class Viaje(db.Model):
     ruta = db.relationship("Ruta", back_populates="viajes")
     categoria = db.relationship("Categoria", back_populates="viajes")
     documentos = db.relationship(
-        "Documento", back_populates="viaje", cascade="all, delete-orphan"
+        "Documento",
+        back_populates="viaje",
+        cascade="all, delete-orphan",
+        foreign_keys="Documento.viaje_id",
     )
     imagenes = db.relationship(
         "ViajeImagen",
@@ -584,9 +611,20 @@ class Documento(db.Model):
     anulado_at = db.Column(db.DateTime)
     anulado_motivo = db.Column(db.Text)
     vencimiento_manual = db.Column(db.Boolean, default=False, nullable=False)
+    tipo_cobro = db.Column(db.String(30))
+    viaje_vinculado_id = db.Column(
+        db.Integer, db.ForeignKey("viajes.id"), index=True
+    )
+    descripcion_factura = db.Column(db.String(300))
+    detalle_adicional_factura = db.Column(db.String(300))
 
     empresa = db.relationship("Empresa", back_populates="documentos")
-    viaje = db.relationship("Viaje", back_populates="documentos")
+    viaje = db.relationship(
+        "Viaje", back_populates="documentos", foreign_keys=[viaje_id]
+    )
+    viaje_vinculado = db.relationship(
+        "Viaje", foreign_keys=[viaje_vinculado_id]
+    )
     gasto = db.relationship(
         "Gasto", back_populates="documento", foreign_keys=[gasto_id]
     )
@@ -651,6 +689,10 @@ class Documento(db.Model):
             "anulado": self.anulado,
             "vencimiento_manual": self.vencimiento_manual,
             "viaje_id": self.viaje_id,
+            "tipo_cobro": self.tipo_cobro,
+            "viaje_vinculado_id": self.viaje_vinculado_id,
+            "descripcion_factura": self.descripcion_factura,
+            "detalle_adicional_factura": self.detalle_adicional_factura,
             "gasto_id": self.gasto_id,
         }
 
@@ -1151,4 +1193,345 @@ class AdelantoSueldo(db.Model):
             "aplica_en": self.aplica_en,
             "estado": self.estado,
             "liquidacion_id": self.liquidacion_id,
+        }
+
+
+class SriConfiguracion(db.Model):
+    """Configuración única del emisor para facturación electrónica SRI."""
+
+    __tablename__ = "sri_configuracion"
+
+    id = db.Column(db.Integer, primary_key=True)
+    ruc = db.Column(db.String(13))
+    razon_social = db.Column(db.String(300))
+    nombre_comercial = db.Column(db.String(300))
+    dir_matriz = db.Column(db.String(300))
+    dir_establecimiento = db.Column(db.String(300))
+    obligado_contabilidad = db.Column(
+        db.String(2), default="NO", nullable=False
+    )
+    contribuyente_especial = db.Column(db.String(20))
+    contribuyente_rimpe = db.Column(db.String(60))
+    agente_retencion = db.Column(db.String(20))
+    estab = db.Column(db.String(3), default="001", nullable=False)
+    pto_emi = db.Column(db.String(3), default="001", nullable=False)
+    ambiente = db.Column(db.String(1), default="1", nullable=False)
+    version = db.Column(db.String(10), default="2.1.0", nullable=False)
+    iva_codigo_porcentaje = db.Column(
+        db.String(2), default="0", nullable=False
+    )
+    cliente_facturacion_default_id = db.Column(
+        db.Integer, db.ForeignKey("empresas.id"), nullable=True
+    )
+    certificado_path = db.Column(db.String(255))
+    certificado_password_encrypted = db.Column(db.Text)
+    certificado_subject = db.Column(db.String(255))
+    certificado_expira = db.Column(db.DateTime)
+    certificado_cargado_at = db.Column(db.DateTime)
+    activo = db.Column(db.Boolean, default=True, nullable=False)
+    created_at = db.Column(
+        db.DateTime, default=datetime.utcnow, nullable=False
+    )
+    updated_at = db.Column(
+        db.DateTime,
+        default=datetime.utcnow,
+        onupdate=datetime.utcnow,
+        nullable=False,
+    )
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "ruc": self.ruc,
+            "razon_social": self.razon_social,
+            "nombre_comercial": self.nombre_comercial,
+            "dir_matriz": self.dir_matriz,
+            "dir_establecimiento": self.dir_establecimiento,
+            "obligado_contabilidad": self.obligado_contabilidad,
+            "contribuyente_especial": self.contribuyente_especial,
+            "contribuyente_rimpe": self.contribuyente_rimpe,
+            "agente_retencion": self.agente_retencion,
+            "estab": self.estab,
+            "pto_emi": self.pto_emi,
+            "ambiente": self.ambiente,
+            "version": self.version,
+            "iva_codigo_porcentaje": self.iva_codigo_porcentaje,
+            "cliente_facturacion_default_id": (
+                self.cliente_facturacion_default_id
+            ),
+            "certificado_path": self.certificado_path,
+            "certificado_subject": self.certificado_subject,
+            "certificado_expira": _date(self.certificado_expira),
+            "certificado_cargado_at": _date(self.certificado_cargado_at),
+            "certificado_configurado": bool(
+                self.certificado_path
+                and self.certificado_password_encrypted
+            ),
+            "activo": self.activo,
+            "created_at": _date(self.created_at),
+            "updated_at": _date(self.updated_at),
+        }
+
+
+class SriSecuencia(db.Model):
+    __tablename__ = "sri_secuencias"
+    __table_args__ = (
+        db.UniqueConstraint(
+            "configuracion_id",
+            "estab",
+            "pto_emi",
+            "ambiente",
+            name="uq_sri_secuencia_config_estab_pto_ambiente",
+        ),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    configuracion_id = db.Column(
+        db.Integer,
+        db.ForeignKey("sri_configuracion.id"),
+        nullable=False,
+        index=True,
+    )
+    estab = db.Column(db.String(3), nullable=False)
+    pto_emi = db.Column(db.String(3), nullable=False)
+    ambiente = db.Column(
+        db.String(1), nullable=False, default="1", server_default="1"
+    )
+    ultimo_secuencial = db.Column(
+        db.Integer, default=0, nullable=False
+    )
+
+    configuracion = db.relationship("SriConfiguracion")
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "configuracion_id": self.configuracion_id,
+            "estab": self.estab,
+            "pto_emi": self.pto_emi,
+            "ambiente": self.ambiente,
+            "ultimo_secuencial": self.ultimo_secuencial,
+        }
+
+
+class SriFactura(db.Model):
+    __tablename__ = "sri_facturas"
+    __table_args__ = (
+        db.UniqueConstraint(
+            "clave_acceso", name="uq_sri_facturas_clave_acceso"
+        ),
+        db.UniqueConstraint(
+            "configuracion_id",
+            "estab",
+            "pto_emi",
+            "secuencial",
+            "ambiente",
+            name="uq_sri_factura_numero_ambiente",
+        ),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    configuracion_id = db.Column(
+        db.Integer,
+        db.ForeignKey("sri_configuracion.id"),
+        nullable=False,
+        index=True,
+    )
+    empresa_id = db.Column(
+        db.Integer,
+        db.ForeignKey("empresas.id"),
+        nullable=False,
+        index=True,
+    )
+    empresa_facturacion_id = db.Column(
+        db.Integer,
+        db.ForeignKey("empresas.id"),
+        nullable=False,
+        index=True,
+    )
+    usuario = db.Column(db.String(80))
+    fecha_emision = db.Column(db.Date, nullable=False)
+    ambiente = db.Column(db.String(1), nullable=False)
+    version = db.Column(db.String(10), default="2.1.0", nullable=False)
+    estab = db.Column(db.String(3), nullable=False)
+    pto_emi = db.Column(db.String(3), nullable=False)
+    secuencial = db.Column(db.String(9), nullable=False)
+    codigo_numerico = db.Column(db.String(8), nullable=False)
+    clave_acceso = db.Column(db.String(49), nullable=False)
+    estado = db.Column(db.String(20), default="firmada", nullable=False)
+    subtotal = db.Column(
+        db.Numeric(12, 2), default=Decimal("0"), nullable=False
+    )
+    iva = db.Column(
+        db.Numeric(12, 2), default=Decimal("0"), nullable=False
+    )
+    total = db.Column(
+        db.Numeric(12, 2), default=Decimal("0"), nullable=False
+    )
+    moneda = db.Column(db.String(10), default="DOLAR", nullable=False)
+    forma_pago = db.Column(db.String(2), default="01", nullable=False)
+    plazo = db.Column(db.Integer)
+    unidad_tiempo = db.Column(db.String(20))
+    incluir_retencion_comision = db.Column(
+        db.Boolean, default=False, nullable=False
+    )
+    xml_path = db.Column(db.String(255))
+    xml_firmado_path = db.Column(db.String(255))
+    ride_path = db.Column(db.String(255))
+    error = db.Column(db.Text)
+    sri_estado = db.Column(
+        db.String(20), default="firmada", nullable=False
+    )
+    sri_mensaje = db.Column(db.Text)
+    numero_autorizacion = db.Column(db.String(60))
+    fecha_autorizacion = db.Column(db.String(40))
+    autorizacion_path = db.Column(db.String(255))
+    enviada_at = db.Column(db.DateTime)
+    ultimo_intento_at = db.Column(db.DateTime)
+    intentos_envio = db.Column(db.Integer, default=0, nullable=False)
+    created_at = db.Column(
+        db.DateTime, default=datetime.utcnow, nullable=False
+    )
+    updated_at = db.Column(
+        db.DateTime,
+        default=datetime.utcnow,
+        onupdate=datetime.utcnow,
+        nullable=False,
+    )
+
+    configuracion = db.relationship("SriConfiguracion")
+    empresa = db.relationship("Empresa", foreign_keys=[empresa_id])
+    empresa_facturacion = db.relationship(
+        "Empresa", foreign_keys=[empresa_facturacion_id]
+    )
+    detalles = db.relationship(
+        "SriFacturaDetalle",
+        back_populates="factura",
+        cascade="all, delete-orphan",
+        order_by="SriFacturaDetalle.id",
+    )
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "configuracion_id": self.configuracion_id,
+            "empresa_id": self.empresa_id,
+            "empresa": self.empresa.nombre if self.empresa else None,
+            "empresa_facturacion_id": self.empresa_facturacion_id,
+            "empresa_facturacion": (
+                self.empresa_facturacion.nombre
+                if self.empresa_facturacion
+                else None
+            ),
+            "usuario": self.usuario,
+            "fecha_emision": _date(self.fecha_emision),
+            "ambiente": self.ambiente,
+            "version": self.version,
+            "estab": self.estab,
+            "pto_emi": self.pto_emi,
+            "secuencial": self.secuencial,
+            "codigo_numerico": self.codigo_numerico,
+            "clave_acceso": self.clave_acceso,
+            "estado": self.estado,
+            "subtotal": _num(self.subtotal),
+            "iva": _num(self.iva),
+            "total": _num(self.total),
+            "moneda": self.moneda,
+            "forma_pago": self.forma_pago,
+            "plazo": self.plazo,
+            "unidad_tiempo": self.unidad_tiempo,
+            "incluir_retencion_comision": self.incluir_retencion_comision,
+            "xml_path": self.xml_path,
+            "xml_firmado_path": self.xml_firmado_path,
+            "ride_path": self.ride_path,
+            "error": self.error,
+            "sri_estado": self.sri_estado,
+            "sri_mensaje": self.sri_mensaje,
+            "numero_autorizacion": self.numero_autorizacion,
+            "fecha_autorizacion": self.fecha_autorizacion,
+            "autorizacion_path": self.autorizacion_path,
+            "enviada_at": _date(self.enviada_at),
+            "ultimo_intento_at": _date(self.ultimo_intento_at),
+            "intentos_envio": self.intentos_envio,
+            "created_at": _date(self.created_at),
+            "updated_at": _date(self.updated_at),
+        }
+
+
+class SriFacturaDetalle(db.Model):
+    __tablename__ = "sri_factura_detalles"
+    __table_args__ = (
+        db.UniqueConstraint(
+            "documento_id",
+            name="uq_sri_factura_detalles_documento_id",
+        ),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    factura_id = db.Column(
+        db.Integer,
+        db.ForeignKey("sri_facturas.id"),
+        nullable=False,
+        index=True,
+    )
+    documento_id = db.Column(
+        db.Integer,
+        db.ForeignKey("documentos.id"),
+        nullable=False,
+    )
+    descripcion = db.Column(db.String(300), nullable=False)
+    cantidad = db.Column(
+        db.Numeric(12, 4), default=Decimal("1"), nullable=False
+    )
+    precio_unitario = db.Column(
+        db.Numeric(16, 6), default=Decimal("0"), nullable=False
+    )
+    bruto = db.Column(
+        db.Numeric(12, 2), default=Decimal("0"), nullable=False
+    )
+    retencion_monto = db.Column(
+        db.Numeric(12, 2), default=Decimal("0"), nullable=False
+    )
+    comision_monto = db.Column(
+        db.Numeric(12, 2), default=Decimal("0"), nullable=False
+    )
+    neto = db.Column(
+        db.Numeric(12, 2), default=Decimal("0"), nullable=False
+    )
+    iva_codigo_porcentaje = db.Column(
+        db.String(2), default="0", nullable=False
+    )
+    base_imponible = db.Column(
+        db.Numeric(12, 2), default=Decimal("0"), nullable=False
+    )
+    iva = db.Column(
+        db.Numeric(12, 2), default=Decimal("0"), nullable=False
+    )
+    total = db.Column(
+        db.Numeric(12, 2), default=Decimal("0"), nullable=False
+    )
+    created_at = db.Column(
+        db.DateTime, default=datetime.utcnow, nullable=False
+    )
+
+    factura = db.relationship("SriFactura", back_populates="detalles")
+    documento = db.relationship("Documento")
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "factura_id": self.factura_id,
+            "documento_id": self.documento_id,
+            "descripcion": self.descripcion,
+            "cantidad": _num(self.cantidad),
+            "precio_unitario": _num(self.precio_unitario),
+            "bruto": _num(self.bruto),
+            "retencion_monto": _num(self.retencion_monto),
+            "comision_monto": _num(self.comision_monto),
+            "neto": _num(self.neto),
+            "iva_codigo_porcentaje": self.iva_codigo_porcentaje,
+            "base_imponible": _num(self.base_imponible),
+            "iva": _num(self.iva),
+            "total": _num(self.total),
+            "created_at": _date(self.created_at),
         }

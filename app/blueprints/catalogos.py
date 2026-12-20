@@ -91,6 +91,43 @@ def _empresa_from_form(empresa):
     empresa.dias_credito = parse_int(request.form.get("dias_credito"), 0) or 0
     empresa.dias_de_pago = (request.form.get("dias_de_pago") or "").strip()
     empresa.dia_corte = parse_int(request.form.get("dia_corte"))
+
+    tipo_identificacion = (
+        request.form.get("tipo_identificacion") or "04"
+    ).strip()
+    if tipo_identificacion not in ("04", "05", "06", "07"):
+        tipo_identificacion = "04"
+    empresa.tipo_identificacion = tipo_identificacion
+    empresa.razon_social = (
+        request.form.get("razon_social") or ""
+    ).strip() or None
+
+    iva_codigo = (request.form.get("iva_codigo_porcentaje") or "0").strip()
+    if iva_codigo not in ("0", "2", "3", "4", "5", "6", "7", "8", "10"):
+        iva_codigo = "0"
+    empresa.iva_codigo_porcentaje = iva_codigo
+    empresa.precio_incluye_iva = truthy(
+        request.form.get("precio_incluye_iva")
+    )
+
+    forma_pago = (request.form.get("forma_pago_default") or "01").strip()
+    if forma_pago not in (
+        "01",
+        "15",
+        "16",
+        "17",
+        "18",
+        "19",
+        "20",
+        "21",
+    ):
+        forma_pago = "01"
+    empresa.forma_pago_default = forma_pago
+    empresa.plazo_default = parse_int(request.form.get("plazo_default"))
+    unidad = (request.form.get("unidad_tiempo_default") or "").strip().lower()
+    if unidad not in ("", "dias", "meses"):
+        unidad = ""
+    empresa.unidad_tiempo_default = unidad or None
     empresa.activo = truthy(request.form.get("activo"))
     return True
 

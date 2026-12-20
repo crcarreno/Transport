@@ -70,7 +70,7 @@ def _footer(canvas, doc):
     canvas.saveState()
     canvas.setFont("Helvetica", 8)
     canvas.setFillColor(colors.HexColor("#555555"))
-    canvas.drawString(15 * mm, 10 * mm, "Liquidación de sueldo")
+    canvas.drawString(15 * mm, 10 * mm, "Constancia por pago recibido")
     canvas.drawRightString(195 * mm, 10 * mm, f"Página {doc.page}")
     canvas.restoreState()
 
@@ -88,7 +88,7 @@ def generar_pdf_liquidacion(liquidacion):
         rightMargin=15 * mm,
         topMargin=15 * mm,
         bottomMargin=18 * mm,
-        title=f"Liquidación de sueldo #{liquidacion.id}",
+        title=f"Liquidación de pago #{liquidacion.id}",
     )
     doc._anulada = bool(liquidacion.anulada)
 
@@ -129,7 +129,7 @@ def generar_pdf_liquidacion(liquidacion):
     )
 
     story = []
-    story.append(Paragraph("LIQUIDACIÓN DE SUELDO", title_style))
+    story.append(Paragraph("CONSTANCIA POR PAGO RECIBIDO", title_style))
     chofer = liquidacion.chofer.nombre if liquidacion.chofer else "Chofer"
     periodo = f"{MESES[liquidacion.mes - 1]} {liquidacion.anio} · Q{liquidacion.quincena}"
     story.append(
@@ -174,7 +174,7 @@ def generar_pdf_liquidacion(liquidacion):
             ["Total deducciones", _money(liquidacion.total_deducciones)],
             ["Neto a pagar", _money(liquidacion.neto)],
             [
-                "CxP sueldo",
+                "CxP transporte",
                 _money(liquidacion.documento.monto_total if liquidacion.documento else 0),
             ],
             [
@@ -187,7 +187,7 @@ def generar_pdf_liquidacion(liquidacion):
             ],
         ]
     )
-    story.append(Paragraph("Cálculo del sueldo", section_style))
+    story.append(Paragraph("Cálculo del pago", section_style))
     story.append(_tabla(resumen, [120 * mm, 60 * mm], right_cols=[1]))
 
     if liquidacion.viajes:

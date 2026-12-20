@@ -21,9 +21,19 @@ from app.models import (
     Parametro,
     PrestamoChofer,
     Ruta,
+    SriFacturaDetalle,
     Tarifa,
     Viaje,
 )
+
+TIPOS_COBRO = (
+    ("extracosto", "Extracosto"),
+    ("desvios", "Desvíos"),
+    ("estivas_autorizadas", "Estivas autorizadas"),
+    ("otros", "Otros"),
+    ("viajes", "Viajes"),
+)
+TIPOS_COBRO_LABELS = dict(TIPOS_COBRO)
 
 
 def _dec(value):
@@ -130,6 +140,74 @@ def recalcular_estado_documento(documento):
     return documento.estado
 
 
+def parsear_tipo_cobro(valor, default="otros"):
+    """Valida el tipo de cobro de una CxC; vacío usa ``default``."""
+    if valor is None:
+        texto = ""
+    elif isinstance(valor, str):
+        texto = valor.strip()
+    else:
+        texto = str(valor).strip()
+    if not texto:
+        if default is None:
+            return None
+        texto = default
+    if texto not in TIPOS_COBRO_LABELS:
+        raise ValueError("Tipo de cobro no válido.")
+    return texto
+
+
+def etiqueta_tipo_cobro(valor):
+    """Etiqueta legible del tipo de cobro; sin valor devuelve 'Sin tipo'."""
+    if not valor:
+        return "Sin tipo"
+    return TIPOS_COBRO_LABELS.get(valor, valor)
+
+
+def resolver_viaje_vinculado(codigo):
+    """Resuelve un viaje vinculado opcional desde ``249`` o ``#249``."""
+    if codigo is None:
+        texto = ""
+    elif isinstance(codigo, str):
+        texto = codigo.strip()
+    else:
+        texto = str(codigo).strip()
+    if not texto:
+        return None
+    if texto.startswith("#"):
+        texto = texto[1:].strip()
+    if not texto.isdigit():
+        raise ValueError(
+            "El viaje vinculado debe indicarse como número, por ejemplo 249 o #249."
+        )
+    viaje = db.session.get(Viaje, int(texto))
+    if viaje is None:
+        raise ValueError(f"El viaje vinculado #{texto} no existe.")
+    return viaje
+
+
+def limpiar_campo_factura(valor, max_len=300):
+    """Normaliza un campo de facturación: strip y vacío -> None."""
+    if valor is None:
+        return None
+    texto = str(valor).strip()
+    if not texto:
+        return None
+    return texto[:max_len]
+
+
+def documento_facturado_sri(documento_id):
+    """Indica si la CxC ya está incluida en una factura electrónica SRI."""
+    if not documento_id:
+        return False
+    return (
+        db.session.query(SriFacturaDetalle.id)
+        .filter(SriFacturaDetalle.documento_id == documento_id)
+        .first()
+        is not None
+    )
+
+
 def cuenta_cobro_vigente(viaje_id):
     if not viaje_id:
         return None
@@ -191,6 +269,8 @@ def crear_cuenta_viaje(viaje):
     documento = Documento(
         tipo="cobro",
         viaje=viaje,
+        tipo_cobro="viajes",
+        viaje_vinculado_id=None,
         empresa_id=viaje.empresa_id,
         monto_bruto=_q2(_dec(viaje.tarifa) + estiva),
         monto_total=total,
@@ -223,7 +303,12 @@ def _sync_viaje_documento(viaje, crear_si_falta=True):
     if documento is None:
         if not crear_si_falta:
             return None
-        documento = Documento(tipo="cobro", viaje=viaje)
+        documento = Documento(
+            tipo="cobro",
+            viaje=viaje,
+            tipo_cobro="viajes",
+            viaje_vinculado_id=None,
+        )
         db.session.add(documento)
 
     if (
@@ -339,6 +424,13 @@ def sync_documento_gasto(gasto):
 
 
 def eliminar_viaje(viaje):
+    # Las CxC vinculadas de forma opcional (viaje_vinculado_id) no son
+    # propietarias del viaje: se desvinculan y no se borran ni bloquean.
+    vinculadas = Documento.query.filter_by(viaje_vinculado_id=viaje.id).all()
+    for documento in vinculadas:
+        documento.viaje_vinculado = None
+    if vinculadas:
+        db.session.flush()
     documentos = Documento.query.filter_by(viaje_id=viaje.id, tipo="cobro").all()
     for documento in documentos:
         if any(not a.anulado for a in documento.abonos):

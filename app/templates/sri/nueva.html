@@ -1,0 +1,406 @@
+{% extends 'base.html' %}
+
+{% block title %}Nueva factura{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <div>
+    <h1 class="h3 mb-1">Nueva factura electrónica</h1>
+    <p class="text-secondary mb-0">Seleccione un cliente y las cuentas por cobrar a facturar.</p>
+  </div>
+  <a class="btn btn-outline-secondary" href="{{ url_for('sri.facturas') }}">
+    <i class="bi bi-arrow-left me-1"></i> Volver
+  </a>
+</div>
+
+{% if not configurada %}
+<div class="alert alert-warning" role="alert">
+  <i class="bi bi-exclamation-triangle me-1"></i>
+  La configuración SRI no está completa o la facturación no está activa. No se puede generar la factura hasta completar los datos del emisor y cargar el certificado digital.
+  <a class="alert-link" href="{{ url_for('sri.configuracion') }}">Ir a Facturación SRI</a>.
+</div>
+{% endif %}
+
+<div class="alert alert-info" role="alert">
+  <i class="bi bi-info-circle me-1"></i>
+  Se genera el XML firmado y el RIDE; luego puede enviar y consultar la autorización desde el detalle de la factura.
+</div>
+
+<form method="post" action="{{ url_for('sri.nueva') }}" id="sriNuevaForm"
+      data-nueva-url="{{ url_for('sri.nueva') }}"
+      data-precio-incluye-iva="{{ '1' if defaults.precio_incluye_iva else '0' }}">
+  <div class="panel mb-3">
+    <div class="panel-header">
+      <h2 class="panel-title"><i class="bi bi-person me-1"></i> Comprador y empresa servida</h2>
+    </div>
+    <div class="panel-body">
+      <div class="row g-3 align-items-end">
+        <div class="col-12 col-md-6">
+          <label class="form-label" for="empresa_facturacion_id">Facturar a <span class="text-danger">*</span></label>
+          <select class="form-select" id="empresa_facturacion_id" name="empresa_facturacion_id" required>
+            <option value="">Seleccione a quién facturar</option>
+            {% for empresa in empresas_facturacion %}
+            <option value="{{ empresa.id }}" {% if empresa_facturacion_id == empresa.id %}selected{% endif %}>
+              {{ empresa.nombre }}{% if empresa.ruc %} · {{ empresa.ruc }}{% endif %}
+            </option>
+            {% endfor %}
+          </select>
+          <div class="form-text">Datos fiscales y condiciones de pago del comprador de la factura.</div>
+        </div>
+        <div class="col-12 col-md-6">
+          <label class="form-label" for="empresa_id">Empresa servida</label>
+          <select class="form-select" id="empresa_id" name="empresa_id">
+            <option value="">Seleccione la empresa servida</option>
+            {% for empresa in empresas %}
+            <option value="{{ empresa.id }}" {% if empresa.id == empresa_id or empresa.id == selected_empresa_id %}selected{% endif %}>
+              {{ empresa.nombre }}{% if empresa.ruc %} · {{ empresa.ruc }}{% endif %}
+            </option>
+            {% endfor %}
+          </select>
+          <div class="form-text">Trae sus CxC, viajes, rutas, tarifas, estivas y retenciones para llenar el detalle.</div>
+        </div>
+        {% if empresa_facturacion and ((empresa_facturacion.ruc or '')|trim == '' or (empresa_facturacion.razon_social or '')|trim == '') %}
+        <div class="col-12">
+          <div class="alert alert-warning mb-0" role="alert">
+            <i class="bi bi-exclamation-triangle me-1"></i>
+            Complete RUC y razón social de {{ empresa_facturacion.nombre }} en Catálogo de empresas antes de generar la factura.
+            <a class="alert-link" href="{{ url_for('catalogos.empresa_editar', id=empresa_facturacion.id) }}">Editar empresa</a>.
+          </div>
+        </div>
+        {% endif %}
+        {% if empresa_facturacion and empresa_servida %}
+        <div class="col-12">
+          <div class="alert alert-light border py-2 px-3 mb-0 small" role="status">
+            <i class="bi bi-arrow-right-circle me-1"></i>
+            Facturando a {{ empresa_facturacion.nombre }} · Empresa servida: {{ empresa_servida.nombre }}
+          </div>
+        </div>
+        {% endif %}
+        {% if defaults.precio_incluye_iva %}
+        <div class="col-12">
+          <div class="alert alert-secondary py-2 px-3 mb-0 small">
+            El comprador tiene configurado que el precio incluye IVA.
+          </div>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  {% if selected_empresa_id %}
+  <div class="panel mb-3">
+    <div class="panel-header">
+      <h2 class="panel-title"><i class="bi bi-list-check me-1"></i> Cuentas por cobrar elegibles{% if empresa_servida %} · {{ empresa_servida.nombre }}{% endif %}</h2>
+      <span class="badge text-bg-light border">{{ documentos|length }}</span>
+    </div>
+    {% if documentos %}
+    <div class="table-responsive">
+      <table class="table table-app align-middle">
+        <thead>
+          <tr>
+            <th style="width:42px">
+              <span class="visually-hidden">Seleccionar</span>
+            </th>
+            <th>Fecha</th>
+            <th>Viaje / guía</th>
+            <th>Concepto / ruta</th>
+            <th class="text-end">Bruto</th>
+            <th class="text-end">Retención</th>
+            <th class="text-end">Comisión</th>
+            <th class="text-end">Neto</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for doc in documentos %}
+          {% set viaje = doc.viaje %}
+          {% if doc.monto_bruto is not none %}
+            {% set bruto = doc.monto_bruto %}
+          {% elif viaje %}
+            {% set bruto = (viaje.tarifa or 0) + (viaje.estiva_chofer or 0) + (viaje.estiba_ayudante or 0) %}
+          {% else %}
+            {% set bruto = doc.monto_total %}
+          {% endif %}
+          {% set retencion = (viaje.retencion_monto or 0) if viaje else 0 %}
+          {% set comision = (viaje.comision_monto or 0) if viaje else 0 %}
+          <tr>
+            <td>
+              <div class="form-check mb-0">
+                <input class="form-check-input sri-doc-check" type="checkbox"
+                       name="documento_ids" value="{{ doc.id }}" id="doc_{{ doc.id }}"
+                       data-neto="{{ (doc.monto_total or 0)|float }}"
+                       data-bruto="{{ bruto|float }}"
+                       data-retencion="{{ retencion|float }}"
+                       data-comision="{{ comision|float }}"
+                       {% if doc.id in selected_ids %}checked{% endif %}>
+                <label class="visually-hidden" for="doc_{{ doc.id }}">Seleccionar CxC #{{ doc.id }}</label>
+              </div>
+            </td>
+            <td class="text-nowrap">{{ doc.fecha_emision|fecha }}</td>
+            <td class="text-nowrap">
+              {% if doc.viaje_id %}
+              <span class="fw-semibold">#{{ doc.viaje_id }}</span>
+              {% if viaje and viaje.num_guia %}
+              <div class="small text-secondary">Guía {{ viaje.num_guia }}</div>
+              {% endif %}
+              {% else %}
+              —
+              {% endif %}
+            </td>
+            <td>
+              <div>{{ doc.concepto or '—' }}</div>
+              {% if viaje %}
+              <div class="small text-secondary">
+                {{ viaje.ruta.nombre if viaje.ruta else (viaje.destino_texto or '—') }}
+              </div>
+              {% endif %}
+            </td>
+            <td class="text-end money">{{ bruto|money }}</td>
+            <td class="text-end money">{{ retencion|money }}</td>
+            <td class="text-end money">{{ comision|money }}</td>
+            <td class="text-end money fw-semibold">{{ doc.monto_total|money }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="panel-body">
+      <div class="alert alert-warning mb-0" role="alert">
+        <i class="bi bi-exclamation-triangle me-1"></i>
+        Esta empresa servida no tiene cuentas por cobrar elegibles para facturar (solo se consideran CxC activas con monto mayor a cero y no facturadas).
+      </div>
+    </div>
+    {% endif %}
+  </div>
+  {% else %}
+  <div class="panel mb-3">
+    <div class="panel-body text-center text-secondary py-5">
+      <i class="bi bi-cursor fs-2 d-block mb-2"></i>
+      Seleccione la empresa servida para ver sus cuentas por cobrar elegibles.
+    </div>
+  </div>
+  {% endif %}
+
+  <div class="row g-3 mb-3">
+    <div class="col-lg-7">
+      <div class="panel h-100">
+        <div class="panel-header">
+          <h2 class="panel-title"><i class="bi bi-sliders me-1"></i> Datos de la factura</h2>
+        </div>
+        <div class="panel-body">
+          <div class="row g-3">
+            <div class="col-12 col-md-6">
+              <label class="form-label" for="iva_codigo_porcentaje">IVA</label>
+              <select class="form-select" id="iva_codigo_porcentaje" name="iva_codigo_porcentaje">
+                {% for codigo, etiqueta in iva_opciones %}
+                <option value="{{ codigo }}" data-iva-label="{{ etiqueta }}"
+                        {% if (defaults.iva_codigo_porcentaje or '0') == codigo %}selected{% endif %}>
+                  {{ etiqueta }}
+                </option>
+                {% endfor %}
+              </select>
+            </div>
+
+            <div class="col-12 col-md-6">
+              <label class="form-label" for="forma_pago">Forma de pago</label>
+              <select class="form-select" id="forma_pago" name="forma_pago">
+                {% for codigo, descripcion in formas_pago %}
+                <option value="{{ codigo }}"
+                        {% if (defaults.forma_pago or '01') == codigo %}selected{% endif %}>
+                  {{ codigo }} · {{ descripcion }}
+                </option>
+                {% endfor %}
+              </select>
+            </div>
+
+            <div class="col-12">
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="incluir_retencion_comision"
+                       name="incluir_retencion_comision"
+                       {% if defaults.incluir_retencion_comision %}checked{% endif %}>
+                <label class="form-check-label" for="incluir_retencion_comision">
+                  Incluir retención y comisión en la factura
+                </label>
+                <div class="form-text">
+                  Por defecto se factura el neto de la CxC. Marque esta opción para facturar el bruto y mostrar la retención y comisión como descuento en el detalle.
+                </div>
+              </div>
+            </div>
+
+            <div class="col-6 col-md-4">
+              <label class="form-label" for="plazo">Plazo</label>
+              <input class="form-control text-end" type="number" id="plazo" name="plazo"
+                     min="0" step="1"
+                     value="{{ defaults.plazo if defaults.plazo is not none else '' }}"
+                     placeholder="Opcional">
+            </div>
+            <div class="col-6 col-md-4">
+              <label class="form-label" for="unidad_tiempo">Unidad de tiempo</label>
+              <select class="form-select" id="unidad_tiempo" name="unidad_tiempo">
+                <option value="" {% if not defaults.unidad_tiempo %}selected{% endif %}>Sin especificar</option>
+                <option value="dias" {% if defaults.unidad_tiempo == 'dias' %}selected{% endif %}>Días</option>
+                <option value="meses" {% if defaults.unidad_tiempo == 'meses' %}selected{% endif %}>Meses</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-lg-5">
+      <div class="panel h-100">
+        <div class="panel-header">
+          <h2 class="panel-title"><i class="bi bi-calculator me-1"></i> Resumen estimado</h2>
+        </div>
+        <div class="panel-body">
+          <div class="calc-resumen" id="sriResumen" aria-live="polite">
+            <div class="calc-row">
+              <span>Neto seleccionado</span>
+              <strong id="sriResumenNeto">{{ 0|money }}</strong>
+            </div>
+            <div class="calc-row text-secondary">
+              <span>Retención (informativa)</span>
+              <span id="sriResumenRetencion">{{ 0|money }}</span>
+            </div>
+            <div class="calc-row text-secondary">
+              <span>Comisión (informativa)</span>
+              <span id="sriResumenComision">{{ 0|money }}</span>
+            </div>
+            <div class="calc-row">
+              <span>IVA estimado</span>
+              <span id="sriResumenIva">{{ 0|money }}</span>
+            </div>
+            <div class="calc-row total">
+              <span>Total estimado</span>
+              <span id="sriResumenTotal">{{ 0|money }}</span>
+            </div>
+          </div>
+          <p class="small text-secondary mt-2 mb-0">
+            Cálculo referencial solo para revisión; el servidor recalcula los valores al generar la factura.
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="d-flex flex-wrap justify-content-end gap-2">
+    <a class="btn btn-outline-secondary" href="{{ url_for('sri.facturas') }}">Cancelar</a>
+    <button class="btn btn-primary" type="submit" id="sriGenerarBtn"
+            {% if not configurada or not selected_ids %}disabled{% endif %}>
+      <i class="bi bi-receipt-cutoff me-1"></i> Generar factura
+    </button>
+  </div>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  'use strict';
+
+  var form = document.getElementById('sriNuevaForm');
+  if (!form) return;
+
+  var facturacionSelect = document.getElementById('empresa_facturacion_id');
+  var empresaSelect = document.getElementById('empresa_id');
+  var checks = Array.prototype.slice.call(form.querySelectorAll('.sri-doc-check'));
+  var nuevaUrl = form.dataset.nuevaUrl || '/facturas/nueva';
+
+  function urlNueva(compradorId, servidaId, documentoIds) {
+    var qs = new URLSearchParams();
+    if (compradorId) qs.set('empresa_facturacion_id', compradorId);
+    if (servidaId) qs.set('empresa_id', servidaId);
+    (documentoIds || []).forEach(function (id) {
+      qs.append('documento_id', id);
+    });
+    var query = qs.toString();
+    return query ? nuevaUrl + '?' + query : nuevaUrl;
+  }
+
+  if (facturacionSelect) {
+    facturacionSelect.addEventListener('change', function () {
+      var compradorId = facturacionSelect.value;
+      var servidaId = empresaSelect ? empresaSelect.value : '';
+      var documentoIds = servidaId
+        ? checks.filter(function (check) { return check.checked; }).map(function (check) { return check.value; })
+        : [];
+      window.location.href = urlNueva(compradorId, servidaId, documentoIds);
+    });
+  }
+
+  if (empresaSelect) {
+    empresaSelect.addEventListener('change', function () {
+      var compradorId = facturacionSelect ? facturacionSelect.value : '';
+      window.location.href = urlNueva(compradorId, empresaSelect.value, []);
+    });
+  }
+  var ivaSelect = document.getElementById('iva_codigo_porcentaje');
+  var btn = document.getElementById('sriGenerarBtn');
+  var configurada = {{ 'true' if configurada else 'false' }};
+  var precioIncluyeIva = form.dataset.precioIncluyeIva === '1';
+
+  function fmt(value) {
+    return '$' + new Intl.NumberFormat('es-ES', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2
+    }).format(Number(value) || 0);
+  }
+
+  function setText(id, text) {
+    var el = document.getElementById(id);
+    if (el) el.textContent = text;
+  }
+
+  function ivaPorcentaje() {
+    if (!ivaSelect) return 0;
+    var opcion = ivaSelect.options[ivaSelect.selectedIndex];
+    var texto = opcion ? (opcion.dataset.ivaLabel || opcion.textContent || '') : '';
+    var match = texto.match(/(\d+(?:[.,]\d+)?)\s*%/);
+    return match ? parseFloat(match[1].replace(',', '.')) : 0;
+  }
+
+  function recalcular() {
+    var neto = 0;
+    var retencion = 0;
+    var comision = 0;
+    var seleccionadas = 0;
+
+    checks.forEach(function (check) {
+      if (!check.checked) return;
+      seleccionadas += 1;
+      neto += parseFloat(check.dataset.neto) || 0;
+      retencion += parseFloat(check.dataset.retencion) || 0;
+      comision += parseFloat(check.dataset.comision) || 0;
+    });
+
+    var pct = ivaPorcentaje();
+    var iva = 0;
+    var total = neto;
+    if (pct > 0) {
+      if (precioIncluyeIva) {
+        var base = neto / (1 + pct / 100);
+        iva = base * pct / 100;
+        total = neto;
+      } else {
+        iva = neto * pct / 100;
+        total = neto + iva;
+      }
+    }
+
+    setText('sriResumenNeto', fmt(neto));
+    setText('sriResumenRetencion', fmt(retencion));
+    setText('sriResumenComision', fmt(comision));
+    setText('sriResumenIva', fmt(iva));
+    setText('sriResumenTotal', fmt(total));
+
+    if (btn) btn.disabled = !configurada || seleccionadas === 0;
+  }
+
+  checks.forEach(function (check) {
+    check.addEventListener('change', recalcular);
+  });
+  if (ivaSelect) ivaSelect.addEventListener('change', recalcular);
+  recalcular();
+})();
+</script>
+{% endblock %}

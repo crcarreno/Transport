@@ -43,6 +43,26 @@
         </select>
         <div class="form-text">Al elegir un viaje, el monto se fija en tarifa + estiva.</div>
       </div>
+      <div class="col-md-4" id="tipo_cobro_group">
+        <label class="form-label" for="tipo_cobro">Tipo de cobro <span class="text-danger">*</span></label>
+        <select class="form-select" id="tipo_cobro" name="tipo_cobro" required>
+          {% for clave, etiqueta in tipos_cobro %}
+          <option value="{{ clave }}" {% if clave == 'otros' %}selected{% endif %}>{{ etiqueta }}</option>
+          {% endfor %}
+        </select>
+        <div class="form-text">Solo aplica a cuentas por cobrar.</div>
+        <div class="alert alert-warning py-2 px-3 mb-0 mt-2" id="aviso_viajes" style="display:none">
+          Para crear una CxC de tipo Viajes seleccione un viaje sin CxC vigente.
+        </div>
+      </div>
+      <div class="col-md-8" id="viaje_vinculado_group">
+        <label class="form-label" for="viaje_vinculado_codigo">Vincular a un viaje</label>
+        <input class="form-control" type="text" id="viaje_vinculado_codigo" name="viaje_vinculado_codigo"
+               inputmode="numeric" placeholder="Ej: 249">
+        <div class="form-text">
+          Opcional. Escriba el ID del viaje (ej. 249) para vincular esta cuenta; no cambia la CxC principal del viaje.
+        </div>
+      </div>
       <div class="col-md-6">
         <label class="form-label" for="empresa_id">Empresa</label>
         <select class="form-select" id="empresa_id" name="empresa_id">
@@ -68,6 +88,30 @@
       </div>
 
       {{ textarea('notas', 'Notas', None, rows=2) }}
+
+      <div class="col-12" id="factura_sri_group">
+        <div class="border-top pt-3 mt-2">
+          <h2 class="h6 mb-3">Datos para factura SRI</h2>
+          <div class="row g-3">
+            <div class="col-md-6">
+              <label class="form-label" for="descripcion_factura">Descripción para factura</label>
+              <textarea class="form-control" id="descripcion_factura" name="descripcion_factura"
+                        rows="2" maxlength="300"></textarea>
+              <div class="form-text">
+                Si se llena, reemplaza la descripción de la CxC en la factura; vacío usa la descripción actual.
+              </div>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label" for="detalle_adicional_factura">Detalle adicional factura</label>
+              <input class="form-control" type="text" id="detalle_adicional_factura"
+                     name="detalle_adicional_factura" maxlength="300">
+              <div class="form-text">
+                Se mostrará en la columna Detalle adicional del RIDE; opcional.
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
   <div class="panel-header border-top border-bottom-0 justify-content-end">
@@ -90,20 +134,66 @@
   var monto = document.getElementById('monto_total');
   var emision = document.getElementById('fecha_emision');
   var vencimiento = document.getElementById('fecha_vencimiento');
+  var tipoCobro = document.getElementById('tipo_cobro');
+  var grupoTipoCobro = document.getElementById('tipo_cobro_group');
+  var grupoVinculo = document.getElementById('viaje_vinculado_group');
+  var viajeVinculado = document.getElementById('viaje_vinculado_codigo');
+  var grupoFactura = document.getElementById('factura_sri_group');
+  var descripcionFactura = document.getElementById('descripcion_factura');
+  var detalleFactura = document.getElementById('detalle_adicional_factura');
+  var avisoViajes = document.getElementById('aviso_viajes');
+  var tipoCobroPrevio = tipoCobro ? tipoCobro.value : 'otros';
+
+  function actualizarVisibilidad() {
+    var esCobro = tipo.value === 'cobro';
+    var viajeElegido = !!(viaje && viaje.value);
+    var esViajes = !!(tipoCobro && tipoCobro.value === 'viajes');
+
+    if (grupo) grupo.style.display = esCobro ? '' : 'none';
+    if (grupoTipoCobro) grupoTipoCobro.style.display = esCobro ? '' : 'none';
+    if (grupoFactura) grupoFactura.style.display = esCobro ? '' : 'none';
+
+    if (tipoCobro) tipoCobro.disabled = !esCobro || viajeElegido;
+
+    var mostrarVinculo = esCobro && !esViajes && !viajeElegido;
+    if (grupoVinculo) grupoVinculo.style.display = mostrarVinculo ? '' : 'none';
+    if (viajeVinculado) viajeVinculado.disabled = !mostrarVinculo;
+
+    var deshabilitarFactura = !esCobro || viajeElegido;
+    if (descripcionFactura) descripcionFactura.disabled = deshabilitarFactura;
+    if (detalleFactura) detalleFactura.disabled = deshabilitarFactura;
+
+    if (avisoViajes) {
+      avisoViajes.style.display = (esCobro && esViajes && !viajeElegido) ? '' : 'none';
+    }
+  }
 
   function actualizarGrupo() {
-    if (!grupo) return;
+    if (!tipo) return;
     var esCobro = tipo.value === 'cobro';
-    grupo.style.display = esCobro ? '' : 'none';
-    if (!esCobro) {
+    if (!esCobro && viaje) {
       viaje.value = '';
       if (monto) monto.readOnly = false;
     }
+    actualizarVisibilidad();
+  }
+
+  if (tipoCobro) {
+    tipoCobro.addEventListener('change', function () {
+      if (tipoCobro.value !== 'viajes') {
+        tipoCobroPrevio = tipoCobro.value;
+      } else if (tipoCobroPrevio === 'viajes') {
+        tipoCobroPrevio = 'otros';
+      }
+      actualizarVisibilidad();
+    });
   }
 
   if (tipo) {
     tipo.addEventListener('change', actualizarGrupo);
     actualizarGrupo();
+  } else {
+    actualizarVisibilidad();
   }
 
   if (viaje) {
@@ -111,7 +201,15 @@
       var opcion = viaje.options[viaje.selectedIndex];
       if (!viaje.value) {
         if (monto) monto.readOnly = false;
+        if (tipoCobro && tipoCobro.value === 'viajes') {
+          tipoCobro.value = (tipoCobroPrevio && tipoCobroPrevio !== 'viajes') ? tipoCobroPrevio : 'otros';
+        }
+        actualizarVisibilidad();
         return;
+      }
+      if (tipoCobro) {
+        if (tipoCobro.value !== 'viajes') tipoCobroPrevio = tipoCobro.value;
+        tipoCobro.value = 'viajes';
       }
       if (empresa) empresa.value = opcion.dataset.empresa || '';
       if (concepto) concepto.value = opcion.dataset.concepto || '';
@@ -121,6 +219,7 @@
       }
       if (emision && opcion.dataset.emision) emision.value = opcion.dataset.emision;
       if (vencimiento) vencimiento.value = opcion.dataset.vencimiento || '';
+      actualizarVisibilidad();
     });
   }
 })();

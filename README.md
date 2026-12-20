@@ -30,16 +30,32 @@ tarifarios propios por empresa y control de cobros/pagos con vencimientos.
 
 ### Viajes
 - Registro de servicios por empresa, ruta, categoría, chofer, camión y fecha.
+- **ID del viaje** visible en la columna ID del listado y en el encabezado de edición (`Viaje #id`).
 - **Autocompletado de rutas** filtrado por empresa y **tarifa automática** según ruta y categoría.
+- **Bloqueo de tarifas con CxC activa**: si el viaje tiene una CxC pendiente, parcial o pagada sin anular, no se pueden cambiar empresa, ruta, categoría, tarifa, estivas, retención ni comisión. Se muestra aviso y los campos quedan deshabilitados; el servidor rechaza cambios forzados. Se pueden editar notas, imágenes, fecha, chofer, camión, guía, origen/destino, peaje, viático, otros gastos, `% chofer` y `% compañía`. Al anular la CxC se desbloquean las tarifas.
 - Cálculo de conductor, peajes, viáticos, combustible estimado y utilidad.
 - Generación automática de la **cuenta por cobrar** del viaje (`tarifa + estiva`).
 - Una sola CxC **vigente** por viaje; se puede generar explícitamente si fue anulada/eliminada.
 - Estiva del chofer tratada como **recuperable** (no reduce la utilidad).
 - **Aviso de viático duplicado**: si el chofer ya tiene viático el mismo día, se muestra el detalle y se pide confirmación antes de guardar.
 - **Retención y comisión por empresa**: porcentajes sobre la tarifa, CxC neta, override por viaje y retención recuperada manual. Ambas reducen la utilidad; la comisión se incluye en gastos y la retención se muestra como recuperable.
+- **Facturación electrónica SRI (fases 1 y 2 + secuencia por ambiente + comprador configurable)**: configuración del emisor y certificado `.p12` cifrado; factura XML firmada XAdES-BES y RIDE; envío y consulta de autorización SRI; estados de autorización; comprador de la factura separado de la empresa servida (por defecto Giusytrans configurable); secuencia independiente para pruebas y producción con panel admin; varias CxC por factura; idempotencia; IVA 0% editable; filtros por secuencial, ambiente y estado SRI; en CxC columnas compactas de factura enlazada y badges de estado facturado/pago; operador genera/envía/consulta, admin configura. Producción bloqueada por defecto con `SRI_PERMITIR_PRODUCCION` + confirmación.
 - **Imágenes de guía**: varias por viaje (JPG/JPEG/PNG/WEBP), objetivo 1 MB, compresión automática y modal en la lista.
 - **Sidebar ocultable** en escritorio con botón flotante y estado persistido en el navegador.
 - Estado de cobro, vencimiento y filtros por empresa, fecha y estado.
+
+### Facturación electrónica SRI
+- Configuración del emisor, IVA por defecto y certificado `.p12/.pfx` con contraseña cifrada (`SRI_CERT_KEY`).
+- Generación de factura XML firmada XAdES-BES y RIDE por cada CxC o grupo de CxC de la empresa servida.
+- **Comprador separado de la empresa servida**: en Nueva factura se elige “Facturar a” (comprador, por defecto configurable, p. ej. Giusytrans) y “Empresa servida” (trae sus CxC/viajes/tarifas/estivas/retenciones). Las CxC siguen perteneciendo a la empresa servida; el comprador aporta datos fiscales y condiciones de pago.
+- Envío a recepción del SRI, consulta de autorización y descarga de XML/RIDE; estados `firmada`, `recibida`, `en_proceso`, `autorizada`, `no_autorizada`, `devuelta` y `error`.
+- **RIDE (facturas nuevas)**: encabezado con “Dirección Matriz” y “Dirección Establecimiento”; fecha de autorización en `dd/mm/yyyy hh:mm:ss`; código de barras y clave de acceso centrados; detalle con columnas `Cod.`, `Cant.`, `Descripción`, `Detalle adicional`, `P. Unit.`, `Desc.` y `P. Total`, títulos centrados, alineación vertical centrada y montos a la derecha; información adicional solo con **Teléfono** y **Email** del comprador. Los RIDE históricos no se regeneran automáticamente.
+- En **Cuentas por cobrar**, columna compacta **Factura** con enlace al detalle SRI y estado con badges `Facturado` + `Pendiente`/`Parcial`/`Pagado` (todos cumplidos cuando aparece `Facturado` y `Pagado`). El listado/detalle de facturas muestra “Facturado a” y “Empresa servida”.
+- **Secuencia independiente por ambiente** (`1` pruebas, `2` producción): el admin fija la última secuencia ya usada y la próxima se calcula automáticamente (`+1`). No se permite retroceder por debajo de la máxima factura local del ambiente; las facturas devueltas/no autorizadas ocupan secuencia y no se reutilizan.
+- Panel admin con última secuencia guardada, secuencia efectiva, máxima local, próxima secuencia, última factura y aviso si el contador está desactualizado.
+- Listado de facturas con filtros por secuencial (se normaliza a 9 dígitos), ambiente y estado SRI.
+- Idempotencia por CxC facturada y por envío; operador genera/envía/consulta, admin configura.
+- Producción bloqueada por defecto con `SRI_PERMITIR_PRODUCCION` + confirmación por formulario.
 
 ### Gastos
 - Tipos: combustible, mantenimiento, peaje, viático, sueldo, comida y otros.
@@ -53,11 +69,15 @@ tarifarios propios por empresa y control de cobros/pagos con vencimientos.
 
 ### Cuentas por cobrar y por pagar
 - Listados agrupados por empresa/acreedor y ordenados por fecha de emisión.
+- **Filtros por fecha de emisión**: Desde/Hasta en Cuentas por Cobrar y Cuentas por Pagar (rango inclusivo; fechas inválidas se ignoran y rango invertido se normaliza), combinables con empresa, estado y tipo de cobro.
+- **Tipo de cobro en CxC**: combo `Extracosto`, `Desvíos`, `Estivas autorizadas`, `Otros` y `Viajes`; la CxC automática de un viaje queda como `Viajes` bloqueada, y el tipo se elige solo al crear una CxC manual. Filtro por tipo en Cuentas por cobrar.
+- **Vínculo opcional a viaje** para CxC que no son tipo `Viajes`: se escribe el ID del viaje (ej. `249` o `#249`) y se guarda como referencia sin afectar la CxC principal del viaje.
+- **Datos para factura SRI** en la CxC: “Descripción para factura” (reemplaza la descripción solo en la factura si se llena) y “Detalle adicional factura” (columna Detalle adicional del RIDE). Si la CxC ya está facturada quedan bloqueados.
 - Registro de **abonos** parciales o totales.
 - Botón **“Saldar deuda”** para cobrar/pagar el saldo restante con confirmación.
 - **Fecha de vencimiento editable** manualmente; se conserva frente a ediciones del viaje/gasto.
 - **Anulaciones** con motivo obligatorio (documentos y abonos); los anulados no afectan saldos.
-- Detalle de la cuenta con historial de abonos.
+- Detalle de la cuenta con historial de abonos y botón **Editar cuenta**; los listados de CxC/CxP incluyen acción de edición.
 
 ### Costos fijos
 - Generación **manual por mes** desde el catálogo.
@@ -104,6 +124,7 @@ tarifarios propios por empresa y control de cobros/pagos con vencimientos.
   - **Usuarios**: crear, editar, activar/desactivar, resetear contraseña y eliminar.
   - **Permisos**: roles básicos `admin` / `operador`.
   - **Respaldos**: crear respaldo de la base, descargarlo, restaurar desde la lista o subir un `.sql/.sql.gz`. La restauración crea un respaldo de seguridad antes de reemplazar la base. Requiere `mysqldump` y `mysql` en el servidor (configurables con `MYSQLDUMP_BIN` y `MYSQL_BIN`).
+  - **Facturación SRI**: datos del emisor, IVA por defecto, carga anual del certificado `.p12/.pfx` con contraseña cifrada mediante `SRI_CERT_KEY`, **cliente de facturación por defecto** y **secuencia por ambiente** para fijar la última usada.
 - `admin` accede a todo; `operador` a los módulos operativos (Configuración queda restringida).
 
 ### Versionamiento y builds
@@ -125,20 +146,21 @@ python scripts/bump_version.py --part minor # 1.1.0 -> 1.2.0
 
 ## Tecnologías
 
-- **Python 3.10**
+- **Python 3.12** (compatible con 3.10 o superior)
 - **Flask 3**
 - **Flask-SQLAlchemy** + **MySQL 8** (PyMySQL)
 - **Flask-Login** (autenticación)
 - **Flask-Migrate** (Alembic)
 - **Jinja2 + Bootstrap 5** (interfaz)
-- **ReportLab** (PDF de sueldos)
+- **ReportLab** (PDF de sueldos y RIDE)
+- **sri-einvoice** (facturación electrónica SRI)
 - **unittest** (pruebas)
 
 ---
 
 ## Requisitos
 
-- Python 3.10 o superior
+- Python 3.10 o superior (recomendado 3.12)
 - MySQL 8 (o MariaDB compatible)
 - Git
 - Windows, Linux o macOS

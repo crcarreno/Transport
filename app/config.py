@@ -6,6 +6,13 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
+def _env_bool(name: str, default: bool = False) -> bool:
+    value = os.getenv(name)
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "si", "sí", "on", "yes"}
+
+
 def _database_uri() -> str:
     host = os.getenv("MYSQL_HOST", "127.0.0.1")
     port = os.getenv("MYSQL_PORT", "3306")
@@ -28,6 +35,24 @@ _DEFAULT_BACKUP_FOLDER = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
     "instance",
     "backups",
+)
+
+_DEFAULT_SRI_FOLDER = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "instance",
+    "sri",
+)
+
+# Códigos de IVA soportados por sri-einvoice (Tabla 17 del SRI).
+SRI_IVA_OPCIONES = (
+    ("0", "IVA 0%"),
+    ("4", "IVA 15%"),
+    ("5", "IVA 5%"),
+    ("2", "IVA 12%"),
+    ("10", "IVA 13%"),
+    ("8", "IVA diferenciado 8%"),
+    ("7", "Exento de IVA"),
+    ("6", "No objeto de IVA"),
 )
 
 
@@ -53,3 +78,15 @@ class Config:
     RESTORE_TIMEOUT = int(os.getenv("RESTORE_TIMEOUT", "7200"))
     MYSQLDUMP_BIN = os.getenv("MYSQLDUMP_BIN", "")
     MYSQL_BIN = os.getenv("MYSQL_BIN", "")
+
+    # Facturación electrónica SRI.
+    SRI_FOLDER = os.getenv("SRI_FOLDER", _DEFAULT_SRI_FOLDER)
+    SRI_CERT_FOLDER = os.getenv(
+        "SRI_CERT_FOLDER", os.path.join(SRI_FOLDER, "certs")
+    )
+    SRI_CERT_KEY = os.getenv("SRI_CERT_KEY", "")
+    SRI_PERMITIR_PRODUCCION = _env_bool("SRI_PERMITIR_PRODUCCION", False)
+    SRI_IVA_OPCIONES = list(SRI_IVA_OPCIONES)
+    MAX_SRI_CERT_BYTES = int(
+        os.getenv("MAX_SRI_CERT_BYTES", str(10 * 1024 * 1024))
+    )

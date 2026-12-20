@@ -39,6 +39,73 @@
       {{ field('dia_corte', 'Día de corte', empresa.dia_corte, type='number', min_value=1, col='col-6 col-md-4', help='1 a 31 (opcional)') }}
 
       {{ checkbox('activo', 'Empresa activa', empresa.activo) }}
+
+      <div class="col-12"><hr class="my-1"></div>
+      <div class="col-12">
+        <h2 class="section-title mb-0">Facturación electrónica</h2>
+      </div>
+
+      {% set tipo_identificacion_actual = empresa.tipo_identificacion or '04' %}
+      <div class="col-12 col-md-4">
+        <label class="form-label" for="tipo_identificacion">Tipo de identificación</label>
+        <select class="form-select" id="tipo_identificacion" name="tipo_identificacion">
+          <option value="04" {% if tipo_identificacion_actual == '04' %}selected{% endif %}>04 · RUC</option>
+          <option value="05" {% if tipo_identificacion_actual == '05' %}selected{% endif %}>05 · Cédula</option>
+          <option value="06" {% if tipo_identificacion_actual == '06' %}selected{% endif %}>06 · Pasaporte</option>
+          <option value="07" {% if tipo_identificacion_actual == '07' %}selected{% endif %}>07 · Consumidor final</option>
+        </select>
+      </div>
+
+      {{ field('razon_social', 'Razón social', empresa.razon_social, col='col-12 col-md-8', help='Si difiere del nombre comercial') }}
+
+      {% set iva_opciones_empresa = [
+        ('0', 'IVA 0%'), ('4', 'IVA 15%'), ('5', 'IVA 5%'), ('2', 'IVA 12%'),
+        ('10', 'IVA 13%'), ('8', 'IVA diferenciado 8%'), ('7', 'Exento de IVA'),
+        ('6', 'No objeto de IVA')
+      ] %}
+      {% set iva_actual = empresa.iva_codigo_porcentaje or '0' %}
+      <div class="col-12 col-md-4">
+        <label class="form-label" for="iva_codigo_porcentaje">IVA por defecto</label>
+        <select class="form-select" id="iva_codigo_porcentaje" name="iva_codigo_porcentaje">
+          {% for codigo, etiqueta in iva_opciones_empresa %}
+          <option value="{{ codigo }}" {% if iva_actual == codigo %}selected{% endif %}>{{ etiqueta }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      {% set formas_pago_empresa = [
+        ('01', 'Sin utilización del sistema financiero'),
+        ('15', 'Compensación de deudas'),
+        ('16', 'Tarjeta de débito'),
+        ('17', 'Dinero electrónico'),
+        ('18', 'Tarjeta prepago'),
+        ('19', 'Tarjeta de crédito'),
+        ('20', 'Otros con utilización del sistema financiero'),
+        ('21', 'Endoso de títulos')
+      ] %}
+      {% set forma_pago_actual = empresa.forma_pago_default or '01' %}
+      <div class="col-12 col-md-4">
+        <label class="form-label" for="forma_pago_default">Forma de pago por defecto</label>
+        <select class="form-select" id="forma_pago_default" name="forma_pago_default">
+          {% for codigo, descripcion in formas_pago_empresa %}
+          <option value="{{ codigo }}" {% if forma_pago_actual == codigo %}selected{% endif %}>{{ codigo }} · {{ descripcion }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      {{ field('plazo_default', 'Plazo por defecto', empresa.plazo_default if empresa.plazo_default is not none else '', type='number', min_value=0, col='col-6 col-md-4', help='Opcional (número de días o meses)') }}
+
+      {% set unidad_actual = empresa.unidad_tiempo_default or '' %}
+      <div class="col-6 col-md-4">
+        <label class="form-label" for="unidad_tiempo_default">Unidad de tiempo</label>
+        <select class="form-select" id="unidad_tiempo_default" name="unidad_tiempo_default">
+          <option value="" {% if not unidad_actual %}selected{% endif %}>Sin especificar</option>
+          <option value="dias" {% if unidad_actual == 'dias' %}selected{% endif %}>Días</option>
+          <option value="meses" {% if unidad_actual == 'meses' %}selected{% endif %}>Meses</option>
+        </select>
+      </div>
+
+      {{ checkbox('precio_incluye_iva', 'El precio incluye IVA', empresa.precio_incluye_iva) }}
     </div>
   </div>
   <div class="panel-header border-top border-bottom-0 justify-content-end">

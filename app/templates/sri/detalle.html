@@ -1,0 +1,356 @@
+{% extends 'base.html' %}
+
+{% block title %}Factura {{ factura.estab }}-{{ factura.pto_emi }}-{{ factura.secuencial }}{% endblock %}
+
+{% block content %}
+{% set estado = (factura.estado or '')|lower %}
+{% set sri_estado = (factura.sri_estado or 'firmada')|trim|lower %}
+{% set formas_pago = {
+  '01': 'Sin utilización del sistema financiero',
+  '15': 'Compensación de deudas',
+  '16': 'Tarjeta de débito',
+  '17': 'Dinero electrónico',
+  '18': 'Tarjeta prepago',
+  '19': 'Tarjeta de crédito',
+  '20': 'Otros con utilización del sistema financiero',
+  '21': 'Endoso de títulos'
+} %}
+{% set emisor = factura.configuracion %}
+{% set cliente = factura.empresa_facturacion or factura.empresa %}
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <div>
+    <h1 class="h3 mb-1">
+      Factura {{ factura.estab }}-{{ factura.pto_emi }}-{{ factura.secuencial }}
+      {% if sri_estado == 'autorizada' %}
+      <span class="badge text-bg-success align-middle">Autorizada</span>
+      {% elif sri_estado == 'recibida' %}
+      <span class="badge text-bg-info align-middle">Recibida</span>
+      {% elif sri_estado == 'en_proceso' %}
+      <span class="badge text-bg-warning align-middle">En proceso</span>
+      {% elif sri_estado == 'no_autorizada' %}
+      <span class="badge text-bg-danger align-middle">No autorizada</span>
+      {% elif sri_estado == 'devuelta' %}
+      <span class="badge text-bg-danger align-middle">Devuelta</span>
+      {% elif sri_estado == 'error' %}
+      <span class="badge text-bg-danger align-middle">Error</span>
+      {% elif sri_estado == 'firmada' %}
+      <span class="badge text-bg-secondary align-middle">Firmada</span>
+      {% else %}
+      <span class="badge text-bg-secondary align-middle">{{ factura.sri_estado|default('firmada')|capitalize }}</span>
+      {% endif %}
+    </h1>
+    <p class="text-secondary mb-0">
+      Fecha: {{ factura.fecha_emision|fecha }} ·
+      Ambiente: {{ 'Producción' if factura.ambiente == '2' else ('Pruebas' if factura.ambiente == '1' else factura.ambiente) }}
+    </p>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    <a class="btn btn-outline-secondary" href="{{ url_for('sri.facturas') }}">
+      <i class="bi bi-arrow-left me-1"></i> Volver a facturas
+    </a>
+    {% if factura.xml_firmado_path %}
+    <a class="btn btn-primary" href="{{ url_for('sri.descargar_xml', id=factura.id) }}">
+      <i class="bi bi-filetype-xml me-1"></i> Descargar XML firmado
+    </a>
+    {% endif %}
+    {% if factura.ride_path %}
+    <a class="btn btn-outline-danger" href="{{ url_for('sri.descargar_ride', id=factura.id) }}">
+      <i class="bi bi-file-earmark-pdf me-1"></i> Descargar RIDE
+    </a>
+    {% endif %}
+  </div>
+</div>
+
+{% if estado == 'error' and factura.error %}
+<div class="alert alert-danger" role="alert">
+  <strong>Error de generación:</strong> {{ factura.error }}
+</div>
+{% endif %}
+
+<div class="panel mb-3">
+  <div class="panel-header">
+    <h2 class="panel-title"><i class="bi bi-cloud-arrow-up me-1"></i> Autorización SRI</h2>
+    <span class="badge align-middle
+      {% if sri_estado == 'autorizada' %}text-bg-success
+      {% elif sri_estado == 'recibida' %}text-bg-info
+      {% elif sri_estado == 'en_proceso' %}text-bg-warning
+      {% elif sri_estado in ('no_autorizada', 'devuelta', 'error') %}text-bg-danger
+      {% else %}text-bg-secondary{% endif %}">
+      {% if sri_estado == 'autorizada' %}Autorizada
+      {% elif sri_estado == 'recibida' %}Recibida
+      {% elif sri_estado == 'en_proceso' %}En proceso
+      {% elif sri_estado == 'no_autorizada' %}No autorizada
+      {% elif sri_estado == 'devuelta' %}Devuelta
+      {% elif sri_estado == 'error' %}Error
+      {% elif sri_estado == 'firmada' %}Firmada
+      {% else %}{{ factura.sri_estado|default('firmada')|capitalize }}{% endif %}
+    </span>
+  </div>
+  <div class="panel-body">
+    {% if factura.sri_mensaje %}
+    <div class="alert
+      {% if sri_estado in ('devuelta', 'no_autorizada', 'error') %}alert-danger
+      {% elif sri_estado == 'autorizada' %}alert-success
+      {% else %}alert-info{% endif %} mb-3" role="alert">
+      <strong>Mensaje del SRI:</strong>
+      <pre class="mb-0" style="white-space: pre-wrap;">{{ factura.sri_mensaje }}</pre>
+    </div>
+    {% endif %}
+
+    {% if sri_estado == 'autorizada' %}
+    <dl class="row small mb-3">
+      <dt class="col-sm-3 col-lg-2 text-secondary">Número de autorización</dt>
+      <dd class="col-sm-9 col-lg-10 font-monospace text-break">{{ factura.numero_autorizacion or '—' }}</dd>
+      <dt class="col-sm-3 col-lg-2 text-secondary">Fecha de autorización</dt>
+      <dd class="col-sm-9 col-lg-10">{{ factura.fecha_autorizacion or '—' }}</dd>
+    </dl>
+    {% if factura.autorizacion_path %}
+    <a class="btn btn-success" href="{{ url_for('sri.descargar_autorizacion', id=factura.id) }}">
+      <i class="bi bi-file-earmark-check me-1"></i> Descargar autorización XML
+    </a>
+    {% endif %}
+    {% endif %}
+
+    {% if factura.intentos_envio or factura.enviada_at or factura.ultimo_intento_at %}
+    <dl class="row small mb-3">
+      <dt class="col-sm-3 col-lg-2 text-secondary">Intentos de envío</dt>
+      <dd class="col-sm-9 col-lg-10">{{ factura.intentos_envio or 0 }}</dd>
+      {% if factura.enviada_at %}
+      <dt class="col-sm-3 col-lg-2 text-secondary">Último envío</dt>
+      <dd class="col-sm-9 col-lg-10">{{ factura.enviada_at|fecha }}</dd>
+      {% endif %}
+      {% if factura.ultimo_intento_at %}
+      <dt class="col-sm-3 col-lg-2 text-secondary">Último intento</dt>
+      <dd class="col-sm-9 col-lg-10">{{ factura.ultimo_intento_at|fecha }}</dd>
+      {% endif %}
+    </dl>
+    {% endif %}
+
+    {% if sri_estado in ('firmada', 'error') %}
+    <form method="post" action="{{ url_for('sri.enviar', id=factura.id) }}" class="d-flex flex-wrap align-items-end gap-2">
+      {% if factura.ambiente == '2' %}
+      <div class="form-check mb-0">
+        <input class="form-check-input" type="checkbox" name="permitir_produccion" value="1" id="permitirProduccionEnviar" required>
+        <label class="form-check-label" for="permitirProduccionEnviar">Confirmo envío a producción</label>
+      </div>
+      {% if not permitir_produccion %}
+      <div class="alert alert-warning w-100 mb-0 py-2 small" role="alert">
+        <i class="bi bi-exclamation-triangle me-1"></i>
+        El envío a producción está bloqueado en la configuración del servidor.
+      </div>
+      {% endif %}
+      {% endif %}
+      <button type="submit" class="btn btn-primary" {% if factura.ambiente == '2' and not permitir_produccion %}disabled{% endif %}>
+        <i class="bi bi-cloud-arrow-up me-1"></i>
+        {% if sri_estado == 'error' %}Reintentar envío{% elif factura.ambiente == '2' %}Enviar a SRI producción{% else %}Enviar a SRI pruebas{% endif %}
+      </button>
+    </form>
+    {% endif %}
+
+    {% if sri_estado in ('recibida', 'en_proceso', 'error') %}
+    <form method="post" action="{{ url_for('sri.consultar', id=factura.id) }}" class="d-flex flex-wrap align-items-end gap-2 mt-2">
+      {% if factura.ambiente == '2' %}
+      <div class="form-check mb-0">
+        <input class="form-check-input" type="checkbox" name="permitir_produccion" value="1" id="permitirProduccionConsultar" required>
+        <label class="form-check-label" for="permitirProduccionConsultar">Confirmo envío a producción</label>
+      </div>
+      {% if not permitir_produccion %}
+      <div class="alert alert-warning w-100 mb-0 py-2 small" role="alert">
+        <i class="bi bi-exclamation-triangle me-1"></i>
+        La consulta en producción está bloqueada en la configuración del servidor.
+      </div>
+      {% endif %}
+      {% endif %}
+      <button type="submit" class="btn btn-outline-primary" {% if factura.ambiente == '2' and not permitir_produccion %}disabled{% endif %}>
+        <i class="bi bi-arrow-repeat me-1"></i> Consultar autorización
+      </button>
+    </form>
+    {% endif %}
+
+    {% if sri_estado in ('devuelta', 'no_autorizada') %}
+    <div class="alert alert-danger mb-0" role="alert">
+      <i class="bi bi-exclamation-octagon me-1"></i>
+      Esta factura fue {{ 'devuelta' if sri_estado == 'devuelta' else 'no autorizada' }} por el SRI y requiere revisión y corrección antes de un nuevo envío.
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="panel mb-3">
+  <div class="panel-body">
+    <dl class="row small mb-0">
+      <dt class="col-sm-3 col-lg-2 text-secondary">Clave de acceso</dt>
+      <dd class="col-sm-9 col-lg-10 font-monospace text-break">{{ factura.clave_acceso }}</dd>
+      <dt class="col-sm-3 col-lg-2 text-secondary">Número</dt>
+      <dd class="col-sm-9 col-lg-10">{{ factura.estab }}-{{ factura.pto_emi }}-{{ factura.secuencial }}</dd>
+      <dt class="col-sm-3 col-lg-2 text-secondary">Fecha de emisión</dt>
+      <dd class="col-sm-9 col-lg-10">{{ factura.fecha_emision|fecha }}</dd>
+      <dt class="col-sm-3 col-lg-2 text-secondary">Ambiente</dt>
+      <dd class="col-sm-9 col-lg-10">{{ 'Producción' if factura.ambiente == '2' else ('Pruebas' if factura.ambiente == '1' else factura.ambiente) }}</dd>
+      <dt class="col-sm-3 col-lg-2 text-secondary">Versión</dt>
+      <dd class="col-sm-9 col-lg-10">{{ factura.version }}</dd>
+      <dt class="col-sm-3 col-lg-2 text-secondary">Emitida por</dt>
+      <dd class="col-sm-9 col-lg-10">{{ factura.usuario or '—' }}</dd>
+    </dl>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-6">
+    <div class="panel h-100">
+      <div class="panel-header">
+        <h2 class="panel-title"><i class="bi bi-person me-1"></i> Facturado a</h2>
+      </div>
+      <div class="panel-body">
+        <dl class="row small mb-0">
+          <dt class="col-5 text-secondary">Facturado a</dt>
+          <dd class="col-7">{{ cliente.nombre if cliente else '—' }}</dd>
+          <dt class="col-5 text-secondary">Empresa servida</dt>
+          <dd class="col-7">{{ factura.empresa.nombre if factura.empresa else '—' }}</dd>
+          <dt class="col-5 text-secondary">Nombre</dt>
+          <dd class="col-7">{{ cliente.nombre if cliente else '—' }}</dd>
+          <dt class="col-5 text-secondary">Razón social</dt>
+          <dd class="col-7">{{ (cliente.razon_social or cliente.nombre) if cliente else '—' }}</dd>
+          <dt class="col-5 text-secondary">Identificación</dt>
+          <dd class="col-7">
+            {% if cliente %}
+            {{ cliente.tipo_identificacion or '04' }} · {{ cliente.ruc or '—' }}
+            {% else %}
+            —
+            {% endif %}
+          </dd>
+          <dt class="col-5 text-secondary">Dirección</dt>
+          <dd class="col-7">{{ (cliente.direccion if cliente else None) or '—' }}</dd>
+          <dt class="col-5 text-secondary">Email</dt>
+          <dd class="col-7">{{ (cliente.email if cliente else None) or '—' }}</dd>
+        </dl>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="panel h-100">
+      <div class="panel-header">
+        <h2 class="panel-title"><i class="bi bi-buildings me-1"></i> Emisor</h2>
+      </div>
+      <div class="panel-body">
+        <dl class="row small mb-0">
+          <dt class="col-5 text-secondary">Razón social</dt>
+          <dd class="col-7">{{ (emisor.razon_social if emisor else None) or '—' }}</dd>
+          <dt class="col-5 text-secondary">Nombre comercial</dt>
+          <dd class="col-7">{{ (emisor.nombre_comercial if emisor else None) or '—' }}</dd>
+          <dt class="col-5 text-secondary">RUC</dt>
+          <dd class="col-7">{{ (emisor.ruc if emisor else None) or '—' }}</dd>
+          <dt class="col-5 text-secondary">Establecimiento</dt>
+          <dd class="col-7">{{ factura.estab }}-{{ factura.pto_emi }}</dd>
+          <dt class="col-5 text-secondary">Dirección matriz</dt>
+          <dd class="col-7">{{ (emisor.dir_matriz if emisor else None) or '—' }}</dd>
+          <dt class="col-5 text-secondary">Dirección establecimiento</dt>
+          <dd class="col-7">{{ (emisor.dir_establecimiento if emisor else None) or '—' }}</dd>
+        </dl>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-7">
+    <div class="panel h-100">
+      <div class="panel-header">
+        <h2 class="panel-title"><i class="bi bi-calculator me-1"></i> Totales</h2>
+      </div>
+      <div class="panel-body">
+        <table class="table table-app mb-0">
+          <tbody>
+            <tr>
+              <th>Subtotal</th>
+              <td class="text-end money">{{ factura.subtotal|money }}</td>
+            </tr>
+            <tr>
+              <th>IVA</th>
+              <td class="text-end money">{{ factura.iva|money }}</td>
+            </tr>
+            <tr class="table-total">
+              <th>Total</th>
+              <td class="text-end money">{{ factura.total|money }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="panel h-100">
+      <div class="panel-header">
+        <h2 class="panel-title"><i class="bi bi-credit-card me-1"></i> Condiciones de pago</h2>
+      </div>
+      <div class="panel-body">
+        <dl class="row small mb-0">
+          <dt class="col-6 text-secondary">Forma de pago</dt>
+          <dd class="col-6">
+            {{ factura.forma_pago }} · {{ formas_pago.get(factura.forma_pago, '—') }}
+          </dd>
+          <dt class="col-6 text-secondary">Plazo</dt>
+          <dd class="col-6">
+            {% if factura.plazo %}
+            {{ factura.plazo }} {{ factura.unidad_tiempo or 'dias' }}
+            {% else %}
+            Contado
+            {% endif %}
+          </dd>
+          <dt class="col-6 text-secondary">Moneda</dt>
+          <dd class="col-6">{{ factura.moneda or '—' }}</dd>
+          <dt class="col-6 text-secondary">Incluye retención/comisión</dt>
+          <dd class="col-6">{{ 'Sí' if factura.incluir_retencion_comision else 'No' }}</dd>
+        </dl>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-header">
+    <h2 class="panel-title"><i class="bi bi-list-ul me-1"></i> Detalle de la factura</h2>
+    <span class="badge text-bg-light border">{{ detalles|length }}</span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-app align-middle">
+      <thead>
+        <tr>
+          <th>CxC</th>
+          <th>Descripción</th>
+          <th class="text-end">Bruto</th>
+          <th class="text-end">Retención</th>
+          <th class="text-end">Comisión</th>
+          <th class="text-end">Neto</th>
+          <th class="text-end">IVA</th>
+          <th class="text-end">Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for detalle in detalles %}
+        <tr>
+          <td class="text-nowrap">
+            <a href="{{ url_for('cuentas.detalle', id=detalle.documento_id) }}">#{{ detalle.documento_id }}</a>
+          </td>
+          <td>{{ detalle.descripcion }}</td>
+          <td class="text-end money">{{ detalle.bruto|money }}</td>
+          <td class="text-end money">{{ detalle.retencion_monto|money }}</td>
+          <td class="text-end money">{{ detalle.comision_monto|money }}</td>
+          <td class="text-end money">{{ detalle.neto|money }}</td>
+          <td class="text-end money">
+            {{ detalle.iva|money }}
+            <div class="small text-secondary">Código {{ detalle.iva_codigo_porcentaje }}</div>
+          </td>
+          <td class="text-end money fw-semibold">{{ detalle.total|money }}</td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="8" class="text-center text-secondary py-4">Sin detalles registrados.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

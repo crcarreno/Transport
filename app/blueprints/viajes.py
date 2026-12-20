@@ -291,18 +291,68 @@ def _aviso_viatico_dia(viaje):
     )
 
 
-def _viaje_from_form(viaje):
+_CAMPOS_TARIFA_ENTEROS = ("empresa_id", "ruta_id", "categoria_id")
+_CAMPOS_TARIFA_DECIMALES = (
+    "tarifa",
+    "estiva_chofer",
+    "estiba_ayudante",
+    "retencion_pct",
+    "comision_pct",
+)
+_MENSAJE_BLOQUEO_TARIFAS = (
+    "No se pueden modificar las tarifas mientras el viaje tenga una cuenta "
+    "por cobrar activa. Anule primero la CxC."
+)
+
+
+def _form_int_coincide(valor, actual):
+    nuevo = parse_int(valor)
+    if nuevo is None:
+        return actual is None and (valor is None or str(valor).strip() == "")
+    return nuevo == actual
+
+
+def _form_decimal_coincide(valor, actual):
+    nuevo = parse_decimal(valor)
+    if nuevo is None:
+        return (
+            actual is None or _money(actual) == Decimal("0.00")
+        ) and (valor is None or str(valor).strip() == "")
+    return _money(nuevo) == _money(actual)
+
+
+def _cambio_en_campos_tarifa(viaje):
+    for campo in _CAMPOS_TARIFA_ENTEROS:
+        if campo in request.form and not _form_int_coincide(
+            request.form.get(campo), getattr(viaje, campo)
+        ):
+            return True
+    for campo in _CAMPOS_TARIFA_DECIMALES:
+        if campo in request.form and not _form_decimal_coincide(
+            request.form.get(campo), getattr(viaje, campo)
+        ):
+            return True
+    return False
+
+
+def _viaje_from_form(viaje, bloquear_tarifas=False):
     fecha = parse_date(request.form.get("fecha"))
     if fecha is None:
         flash("La fecha del viaje es obligatoria y debe ser válida.", "danger")
         return False
 
+    if bloquear_tarifas and _cambio_en_campos_tarifa(viaje):
+        flash(_MENSAJE_BLOQUEO_TARIFAS, "danger")
+        return False
+
     viaje.fecha = fecha
-    viaje.empresa_id = parse_int(request.form.get("empresa_id"))
+    if not bloquear_tarifas:
+        viaje.empresa_id = parse_int(request.form.get("empresa_id"))
     viaje.chofer_id = parse_int(request.form.get("chofer_id"))
     viaje.camion_id = parse_int(request.form.get("camion_id"))
-    viaje.ruta_id = parse_int(request.form.get("ruta_id"))
-    viaje.categoria_id = parse_int(request.form.get("categoria_id"))
+    if not bloquear_tarifas:
+        viaje.ruta_id = parse_int(request.form.get("ruta_id"))
+        viaje.categoria_id = parse_int(request.form.get("categoria_id"))
     viaje.num_guia = (request.form.get("num_guia") or "").strip() or None
     viaje.base_origen = (request.form.get("base_origen") or "").strip() or None
     viaje.destino_texto = (request.form.get("destino_texto") or "").strip() or None
@@ -322,66 +372,71 @@ def _viaje_from_form(viaje):
                 flash("La categoría no pertenece a la empresa seleccionada.", "danger")
                 return False
 
-    tarifa = parse_decimal(request.form.get("tarifa"))
-    if tarifa is None:
-        tarifa = tarifa_para(viaje.empresa_id, viaje.ruta_id, viaje.categoria_id)
-    viaje.tarifa = _money(tarifa)
+    if not bloquear_tarifas:
+        tarifa = parse_decimal(request.form.get("tarifa"))
+        if tarifa is None:
+            tarifa = tarifa_para(viaje.empresa_id, viaje.ruta_id, viaje.categoria_id)
+        viaje.tarifa = _money(tarifa)
 
     viaje.peaje = _money(parse_decimal(request.form.get("peaje"), 0))
     viaje.viatico = _money(parse_decimal(request.form.get("viatico"), 0))
     viaje.combustible = _money(parse_decimal(request.form.get("combustible"), 0))
     viaje.otros_gastos = _money(parse_decimal(request.form.get("otros_gastos"), 0))
-    viaje.estiva_chofer = _money(parse_decimal(request.form.get("estiva_chofer"), 0))
-    viaje.estiba_ayudante = _money(
-        parse_decimal(request.form.get("estiba_ayudante"), 0)
-    )
+    if not bloquear_tarifas:
+        viaje.estiva_chofer = _money(
+            parse_decimal(request.form.get("estiva_chofer"), 0)
+        )
+        viaje.estiba_ayudante = _money(
+            parse_decimal(request.form.get("estiba_ayudante"), 0)
+        )
 
     empresa = (
         db.session.get(Empresa, viaje.empresa_id) if viaje.empresa_id else None
     )
-    retencion_pct = parse_decimal(request.form.get("retencion_pct"))
-    if retencion_pct is None:
-        retencion_pct = (
-            empresa.retencion_pct
-            if empresa is not None and empresa.retencion_pct is not None
-            else Decimal("0")
-        )
-    comision_pct = parse_decimal(request.form.get("comision_pct"))
-    if comision_pct is None:
-        comision_pct = (
-            empresa.comision_pct
-            if empresa is not None and empresa.comision_pct is not None
-            else Decimal("0")
-        )
-    retencion_pct = _money(retencion_pct)
-    comision_pct = _money(comision_pct)
-    if (
-        retencion_pct < 0
-        or comision_pct < 0
-        or retencion_pct > 100
-        or comision_pct > 100
-        or retencion_pct + comision_pct > 100
-    ):
-        flash("Los porcentajes de retención y comisión no son válidos.", "danger")
-        return False
+    if not bloquear_tarifas:
+        retencion_pct = parse_decimal(request.form.get("retencion_pct"))
+        if retencion_pct is None:
+            retencion_pct = (
+                empresa.retencion_pct
+                if empresa is not None and empresa.retencion_pct is not None
+                else Decimal("0")
+            )
+        comision_pct = parse_decimal(request.form.get("comision_pct"))
+        if comision_pct is None:
+            comision_pct = (
+                empresa.comision_pct
+                if empresa is not None and empresa.comision_pct is not None
+                else Decimal("0")
+            )
+        retencion_pct = _money(retencion_pct)
+        comision_pct = _money(comision_pct)
+        if (
+            retencion_pct < 0
+            or comision_pct < 0
+            or retencion_pct > 100
+            or comision_pct > 100
+            or retencion_pct + comision_pct > 100
+        ):
+            flash("Los porcentajes de retención y comisión no son válidos.", "danger")
+            return False
 
-    descuentos = calcular_descuentos_viaje(
-        viaje.tarifa, retencion_pct, comision_pct
-    )
-    viaje.retencion_pct = descuentos["retencion_pct"]
-    viaje.retencion_monto = descuentos["retencion_monto"]
-    viaje.comision_pct = descuentos["comision_pct"]
-    viaje.comision_monto = descuentos["comision_monto"]
-    viaje.neto_cobrar = _money(
-        viaje.tarifa
-        + viaje.estiva_chofer
-        + viaje.estiba_ayudante
-        - viaje.retencion_monto
-        - viaje.comision_monto
-    )
-    if viaje.neto_cobrar < 0:
-        flash("La retención y comisión no pueden superar el valor del viaje.", "danger")
-        return False
+        descuentos = calcular_descuentos_viaje(
+            viaje.tarifa, retencion_pct, comision_pct
+        )
+        viaje.retencion_pct = descuentos["retencion_pct"]
+        viaje.retencion_monto = descuentos["retencion_monto"]
+        viaje.comision_pct = descuentos["comision_pct"]
+        viaje.comision_monto = descuentos["comision_monto"]
+        viaje.neto_cobrar = _money(
+            viaje.tarifa
+            + viaje.estiva_chofer
+            + viaje.estiba_ayudante
+            - viaje.retencion_monto
+            - viaje.comision_monto
+        )
+        if viaje.neto_cobrar < 0:
+            flash("La retención y comisión no pueden superar el valor del viaje.", "danger")
+            return False
 
     pct = parse_decimal(request.form.get("pct_chofer"))
     if pct is None and empresa is not None:
@@ -438,9 +493,11 @@ def _save(viaje, message):
 
 
 def _form_context(viaje):
+    cuenta_vigente = cuenta_cobro_vigente(viaje.id)
     return {
         "viaje": viaje,
-        "cuenta_vigente": cuenta_cobro_vigente(viaje.id),
+        "cuenta_vigente": cuenta_vigente,
+        "bloqueo_tarifas": cuenta_vigente is not None,
         "cuentas_anuladas": Documento.query.filter_by(
             viaje_id=viaje.id, tipo="cobro", anulado=True
         ).count()
@@ -574,7 +631,11 @@ def editar(id):
     return_to = safe_return(request.values.get("return_to"))
     viaje = db.get_or_404(Viaje, id)
     if request.method == "POST":
-        if _viaje_from_form(viaje) and _save(viaje, "Viaje actualizado."):
+        bloqueo_tarifas = cuenta_cobro_vigente(viaje.id) is not None
+        if (
+            _viaje_from_form(viaje, bloquear_tarifas=bloqueo_tarifas)
+            and _save(viaje, "Viaje actualizado.")
+        ):
             return redirect(return_to or url_for("viajes.index"))
         destino = url_for("viajes.editar", id=viaje.id)
         if return_to:

@@ -67,6 +67,7 @@
     <table class="table table-app">
       <thead>
         <tr>
+          <th>ID</th>
           <th>Fecha</th>
           <th>Empresa</th>
           <th>Ruta</th>
@@ -89,6 +90,7 @@
         {% for item in items %}
         {% set cxc = cxc_info.get(item.id) %}
         <tr>
+          <td class="text-nowrap font-monospace">#{{ item.id }}</td>
           <td class="text-nowrap">{{ item.fecha|fecha }}</td>
           <td>{{ item.empresa.nombre if item.empresa else '—' }}</td>
           <td>{{ item.ruta.nombre if item.ruta else (item.destino_texto or '—') }}</td>
@@ -149,12 +151,12 @@
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="16" class="text-center text-secondary py-4">Sin viajes para los filtros seleccionados.</td></tr>
+        <tr><td colspan="17" class="text-center text-secondary py-4">Sin viajes para los filtros seleccionados.</td></tr>
         {% endfor %}
       </tbody>
       <tfoot>
         <tr class="table-total">
-          <td colspan="6">Totales</td>
+          <td colspan="7">Totales</td>
           <td class="text-end money">{{ total_tarifa|money }}</td>
           <td class="text-end money">{{ total_estiva|money }}</td>
           <td class="text-end small">R {{ total_retencion|money }}<br>C {{ total_comision|money }}</td>
